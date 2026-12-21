@@ -103,6 +103,10 @@ export function repack(appImage) {
       return;
     }
     for (const file of removed) rmSync(file);
+    // The extracted AppDir keeps the private mode of the temp folder, and
+    // appimagetool (builds from 2026-11 on) refuses an AppDir that other
+    // users cannot read: the AppImage would fail with "Permission denied".
+    run("chmod", ["-R", "a+rX", appDir]);
 
     // appimagetool writes the .zsync file into the folder it runs in, so the
     // new one replaces the one Tauri's run left.
