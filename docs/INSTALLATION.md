@@ -17,10 +17,10 @@
 
 | Платформа | Файл | Проверено |
 | --- | --- | --- |
-| macOS Apple Silicon | `JFT.Browser_<v>_aarch64.dmg`, `JFT.Browser_<v>_aarch64.app.zip` | локальная debug-сборка `.app` на macOS 27 arm64 |
+| macOS Apple Silicon | `JFT.Browser_<v>_aarch64.dmg`, `JFT.Browser_<v>_aarch64.app.zip` | релиз v0.39.0: сборка CI запущена на macOS 27 arm64 |
 | macOS Intel | `JFT.Browser_<v>_x64.dmg`, `JFT.Browser_<v>_x64.app.zip` | только запуск под Rosetta 2, не на настоящем Intel Mac |
-| Windows x64 | `JFT.Browser_<v>_x64-setup.exe` (NSIS), `JFT.Browser_<v>_x64_en-US.msi` | не собиралось |
-| Linux x64 | `JFT.Browser_<v>_amd64.deb`, `JFT.Browser_<v>_amd64.AppImage` | не собиралось |
+| Windows x64 | `JFT.Browser_<v>_x64-setup.exe` (NSIS), `JFT.Browser_<v>_x64_en-US.msi` | релиз v0.39.0 собран в CI; на реальной машине не запускался |
+| Linux x64 | `JFT.Browser_<v>_amd64.deb`, `JFT.Browser_<v>_amd64.AppImage` | не входит в релизы; сборка вручную (`build-linux.yml`) |
 | Все | `SHA256SUMS.txt`, SBOM `*.cdx.json` (CycloneDX) | формат проверен локально |
 
 Серверные компоненты в релиз приложения не входят: их ставят Docker-образами

@@ -3,9 +3,9 @@ name: Build Linux
 # Linux x64: the .deb and the AppImage. Built on Ubuntu 22.04 so the result
 # runs on distributions with glibc 2.35 and newer. `pnpm tauri build` also
 # takes the Wayland libraries out of the AppImage (scripts/run-with-env.mjs).
+# Linux packages are not part of JFT Browser releases for now; this workflow
+# only runs when started by hand.
 on:
-  push:
-    branches: ["main"]
   workflow_dispatch: {}
   workflow_call:
     inputs:

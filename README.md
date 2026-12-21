@@ -111,10 +111,10 @@ Wayfern-профилями — это отмечено.
 
 | Платформа | Сборка | Статус |
 | --- | --- | --- |
-| macOS Apple Silicon (aarch64) | `.app`, DMG | debug `.app` собран и запущен на macOS 27 arm64; Chromium и изоляция профилей проверены |
-| macOS Intel (x86_64) | `.app`, DMG | собирается кросс-компиляцией; запуск проверен только под Rosetta 2, на настоящем Intel Mac — нет. Wayfern недоступен |
-| Windows x64 | NSIS `.exe`, MSI | **не собиралось и не проверялось** |
-| Linux x64 | `.deb`, AppImage | **не собиралось и не проверялось** |
+| macOS Apple Silicon (aarch64) | `.app`, DMG | релиз [v0.39.0](https://github.com/JFT-git/donutbrowser/releases/tag/v0.39.0): сборка CI запущена и проверена на macOS 27 arm64; Chromium и изоляция профилей проверены |
+| macOS Intel (x86_64) | `.app`, DMG | в релиз v0.39.0 не вошла (нет macOS x64 раннеров GitHub); запуск проверен только под Rosetta 2. Wayfern недоступен |
+| Windows x64 | NSIS `.exe`, MSI | релиз v0.39.0 собран в CI; **на реальной машине не запускался** |
+| Linux x64 | `.deb`, AppImage | **не входит в релизы** (исключён из сборки); `build-linux.yml` запускается вручную |
 
 Сборочные workflows GitHub Actions написаны ([DEVELOPMENT.md](docs/DEVELOPMENT.md#ci-github-actions)),
 но ещё ни разу не запускались на GitHub. Подписи кода нет: Windows-сборки не

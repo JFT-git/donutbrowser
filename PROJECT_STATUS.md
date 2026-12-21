@@ -44,6 +44,8 @@
 | Документация на русском: README, INSTALLATION, DEVELOPMENT, CONFIGURATION, USER_GUIDE, API, SECURITY, TROUBLESHOOTING, CONTRIBUTING, AGENTS, COOKIE_BOT, ADMIN_PANEL | COMPLETED | ссылки проверены агентом; устаревшие утверждения исправлены после слияния |
 | Отправка отзывов в облако вендора отключена (меню, горячая клавиша, backend) | TESTED | 127 тестов feedback/MCP |
 
+| **Релиз v0.39.0** (https://github.com/JFT-git/donutbrowser/releases/tag/v0.39.0): Windows x64 EXE+MSI, macOS arm64 DMG+app.zip, SHA256SUMS, SBOM; Docker-образы `ghcr.io/jft-git/{jft-server,donut-sync}:0.39.0` | COMPLETED | собрано в GitHub Actions из `af9173c1`; macOS-сборка запущена локально; контрольные суммы опубликованных файлов сверены. Windows на реальной машине не запускался; Linux исключён из релизов; macOS Intel не собран (нет раннеров) |
+
 ## Результаты сборки и тестов (последний прогон, после слияния всех веток)
 
 - `src-tauri`: clippy `-D warnings` OK; `cargo test --lib` 2243 passed + сетевой набор `connect_udp` 21/21 при последовательном запуске (единственный упавший в общем прогоне — известная проблема системного прокси этой машины).

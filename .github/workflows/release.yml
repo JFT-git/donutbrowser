@@ -109,15 +109,6 @@ jobs:
       APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
-  linux:
-    name: Linux
-    needs: [lint, test]
-    uses: ./.github/workflows/build-linux.yml
-    permissions:
-      contents: read
-    with:
-      release: true
-
   # Server images for the tag: ghcr.io/jft-git/{jft-server,donut-sync}.
   docker:
     name: Docker images
@@ -186,7 +177,7 @@ jobs:
     name: Draft release
     # macOS runners are often unavailable; the draft does not wait for them.
     # macOS bundles are attached when that build finishes (macos-assets).
-    needs: [verify, windows, linux, sbom]
+    needs: [verify, windows, sbom]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

@@ -2,6 +2,10 @@
 
 ## JFT Browser — Unreleased (develop)
 
+### Changed
+- Linux packages are no longer built for releases or on pushes to `main`; `build-linux.yml` runs on demand.
+- AppImage repack makes the extracted AppDir world-readable (new `appimagetool` refuses private AppDirs).
+
 ## JFT Browser v0.39.0 (2026-12-21)
 
 First JFT Browser release: an AGPL-3.0 fork of Donut Browser 0.38.0 that works without the vendor's cloud.
