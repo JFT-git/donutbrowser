@@ -81,7 +81,6 @@ flowchart TD
 | Переменная | Назначение |
 | --- | --- |
 | `JFT_UPDATE_SERVER_URL` | сервер обновлений; приоритетнее настройки `update_server_url` |
-| `JFT_ALLOW_DONUT_CLOUD=1` | разрешить вход в облако вендора Donut — **только** для проверки совместимости |
 | `DONUTBROWSER_DATA_ROOT` | один корень для всего: `<root>/data`, `<root>/cache`, `<root>/logs` |
 | `DONUTBROWSER_DATA_DIR`, `DONUTBROWSER_CACHE_DIR` | отдельные каталоги данных и кэша (приоритетнее `DATA_ROOT`) |
 | `DONUT_LINUX_CLIENT_DECORATIONS=1` или `0` | принудительно включить/выключить клиентские рамки окна на Linux |
@@ -143,6 +142,9 @@ flowchart TD
 | `JFT_SYNC_PUBLIC_URL` | — | адрес `donut-sync`, возвращается вместе с токеном |
 | `JFT_SYNC_BACKEND_KEY` / `_FILE` | — | ключ `x-internal-key` от `donut-sync` (включает `/api/auth/internal/*`) |
 | `JFT_SYNC_NAMESPACE_MODE` | `team-scope` | `team-scope` или `token` |
+| `JFT_UPDATES_GITHUB_REPO` | `JFT-git/donutbrowser` | репозиторий, за релизами которого следит сервер обновлений; `off` — выключить |
+| `JFT_UPDATES_GITHUB_INTERVAL_SECS` | `600` | период проверки GitHub (не меньше 60) |
+| `JFT_UPDATES_GITHUB_TOKEN` / `_FILE` | — | необязательный токен GitHub (повышает лимит запросов) |
 | `JFT_OIDC_ISSUER`, `JFT_OIDC_CLIENT_ID`, `JFT_OIDC_CLIENT_SECRET[_FILE]`, `JFT_OIDC_REDIRECT_URI`, `JFT_OIDC_SCOPES`, `JFT_OIDC_LINK_BY_EMAIL` | — | OIDC (выключен без issuer) |
 | `JFT_BACKUP_DIR` | `./backups` | каталог дампов |
 | `JFT_PG_DUMP`, `JFT_PG_RESTORE` | `pg_dump`, `pg_restore` | пути к утилитам |

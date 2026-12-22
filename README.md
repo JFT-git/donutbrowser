@@ -39,8 +39,8 @@ JFT Browser — производная работа от [Donut Browser](https:/
 | **Self-Hosted** | Синхронизация и резервные копии профилей на вашем `donut-sync` (адрес и токен указываются в настройках синхронизации) | Работает синхронизация через `donut-sync`; стек `deploy/` целиком не запускался |
 | **Enterprise** | Подключение к JFT Server организации: пользователи, роли, квоты, политики, аудит | Вход в JFT Server (email, пароль, TOTP) в «Настройки → Режим работы»; устройство регистрируется, синхронизация идёт через `donut-sync` организации по токену JFT Server. Корпоративные политики в приложении пока не применяются (см. [ROADMAP.md](ROADMAP.md)) |
 
-Вход в облако вендора Donut (`api.donutbrowser.com`) в JFT отключён. Об оставшихся
-обращениях к сервисам вендора — в [SECURITY.md](SECURITY.md#известные-ограничения).
+Облака вендора Donut в JFT нет, его адреса удалены из приложения. О необязательном
+движке Wayfern — в [SECURITY.md](SECURITY.md#известные-ограничения).
 
 ```mermaid
 flowchart LR
@@ -111,14 +111,14 @@ Wayfern-профилями — это отмечено.
 
 | Платформа | Сборка | Статус |
 | --- | --- | --- |
-| macOS Apple Silicon (aarch64) | `.app`, DMG | релиз [v0.39.0](https://github.com/JFT-git/donutbrowser/releases/tag/v0.39.0): сборка CI запущена и проверена на macOS 27 arm64; Chromium и изоляция профилей проверены |
+| macOS Apple Silicon (aarch64) | `.app`, DMG | релиз [v0.39.0](https://github.com/JFT-git/donutbrowser/releases/latest): сборка CI запущена и проверена на macOS 27 arm64; Chromium и изоляция профилей проверены |
 | macOS Intel (x86_64) | `.app`, DMG | в релиз v0.39.0 не вошла (нет macOS x64 раннеров GitHub); запуск проверен только под Rosetta 2. Wayfern недоступен |
 | Windows x64 | NSIS `.exe`, MSI | релиз v0.39.0 собран в CI; **на реальной машине не запускался** |
 | Linux x64 | `.deb`, AppImage | **не входит в релизы** (исключён из сборки); `build-linux.yml` запускается вручную |
 
 Сборочные workflows GitHub Actions написаны ([DEVELOPMENT.md](docs/DEVELOPMENT.md#ci-github-actions)),
-но ещё ни разу не запускались на GitHub. Подписи кода нет: Windows-сборки не
-подписаны, macOS подписывается только при наличии сертификата в секретах CI.
+релизы для Windows и macOS собираются ими. Сертификатов издателя нет: Windows-сборки
+не подписаны, macOS подписан ad-hoc ([как открыть](docs/INSTALLATION.md#macos)).
 
 ## Быстрый старт
 

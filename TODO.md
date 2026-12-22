@@ -1,9 +1,10 @@
 # TODO
 
 ## P1
-- [ ] Windows: встроенное обновление предпочитает MSI даже для установки из NSIS `.exe`, а MSI не останавливает `donut-proxy.exe` перед заменой — выбирать установщик того же типа или убрать MSI из релизов.
+- [ ] Сертификат Apple Developer ID и нотаризация: без них macOS требует «Всё равно открыть».
+- [ ] Удалить неиспользуемую упаковку upstream: `scripts/publish-*.sh`, `scripts/update-portable.ps1`, `scripts/build-macos-dmg.sh`, `packaging/flatpak`, `snap/`, `flake.nix`.
+- [ ] Локальный API: `run`, `kill`, `open-url`, `batch/*` отвечают 402 — тариф можно было получить только в облаке Donut.
 - [ ] Вернуть «Отправить отзыв» с отправкой на JFT Server (сейчас отключено: отправляло в облако вендора).
-- [ ] Не запрашивать манифест Wayfern (`donutbrowser.com/wayfern.json`) при старте, если Wayfern не установлен и нет Wayfern-профилей.
 - [ ] Chromium в REST API, MCP, шаблонах и массовом создании профилей.
 - [x] Шифровать учётные данные прокси с миграцией существующих файлов.
 - [ ] Хранить ключ установки в системном keychain (macOS Keychain / Credential Manager / Secret Service).

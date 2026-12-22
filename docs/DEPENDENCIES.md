@@ -12,7 +12,7 @@
 | `https://download.wayfern.com/<file>` + `.sha256` (`downloader.rs:296,338-375`) | Загрузка архива Wayfern и SHA-256 | Обязателен для Wayfern | Нет | Проверка только SHA-256 с того же хоста, подписи нет |
 | `https://api.github.com/repos/donutbrowser/donutbrowser/releases` (`app_auto_updater.rs:118`) | Самообновление приложения | Нет | Да | **[JFT]** Заменено на собственный канал обновлений (`JFT_UPDATE_URL`, по умолчанию релизы форка JFT) |
 | `https://api.donutbrowser.com/api/app-releases` (`app_auto_updater.rs:122`) | Зеркало списка релизов | Нет | Да | **[JFT]** Отключено |
-| `https://api.donutbrowser.com` (`cloud_auth.rs:16`, `CLOUD_API_URL`) | Вход, планы, токен Wayfern, облачные прокси, команды, агент, Cookie Bot (облачный прогрев), обратная связь, удалённый MCP | Нет (только после входа) | Нет — закрытый backend вендора | **[JFT]** В режиме Local/Self-Hosted не используется; Enterprise-функции переносятся на собственный `jft-server` |
+| `https://api.donutbrowser.com` (`cloud_auth.rs:16`, `CLOUD_API_URL`) | Вход, планы, токен Wayfern, облачные прокси, команды, агент, Cookie Bot (облачный прогрев), обратная связь, удалённый MCP | Нет (только после входа) | Нет — закрытый backend вендора | **[JFT]** Адрес удалён из приложения (`.invalid`); Enterprise — на собственном `jft-server` |
 | `https://sync.donutbrowser.com` (`cloud_auth.rs:17`) | Облачная синхронизация Donut | Нет | Да — `donut-sync` (в репозитории) | **[JFT]** Собственный сервер синхронизации |
 | `https://donutbrowser.com/{auth/link,account,pricing}` | Ссылки в UI | Нет | — | **[JFT]** Ссылки заменены на документацию JFT |
 | `api.github.com/repos/P3TERX/GeoLite.mmdb/releases` (`geoip_downloader.rs:11`) | GeoLite2 City/ASN (сторонний зеркальный репозиторий) | Косвенно — загружается автоматически при наличии профилей Wayfern | Да (MaxMind GeoLite2 по лицензии MaxMind) | Контрольная сумма не проверяется — риск цепочки поставок; **[JFT]** TODO: собственное зеркало + SHA-256 |
@@ -45,7 +45,7 @@ posthog, mixpanel, amplitude, segment, plausible, umami, telemetry по коду
 |---|---|
 | `SYNC_TOKEN` | Self-Hosted режим: один статический токен на весь бакет, без пользователей |
 | `SYNC_JWT_PUBLIC_KEY` | RS256 JWT, префикс `users/{sub}/` |
-| `SYNC_PUBLIC_URL` + `DONUT_API_URL` | «Account»-режим: проверка JWT через внешний API (по умолчанию `api.donutbrowser.com`) |
+| `SYNC_PUBLIC_URL` + `DONUT_API_URL` | «Account»-режим: проверка JWT через внешний API (в JFT адреса по умолчанию нет) |
 | `BACKEND_INTERNAL_URL`, `BACKEND_INTERNAL_KEY`, `INTERNAL_KEY` | Роли команд и ACL из внешнего backend |
 | `S3_*` | S3-совместимое хранилище (единственное обязательное внешнее хранилище) |
 | `SYNC_AT_REST_KEY` | Шифрование данных на сервере |

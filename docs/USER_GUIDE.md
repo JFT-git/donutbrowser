@@ -182,9 +182,6 @@ JFT Server появляется форма входа (email, пароль, пр
 - **Обновления** — проверяются раз в час; «О JFT Browser» показывает версию,
   канал, лицензии компонентов, ссылку на исходный код и атрибуцию Donut
   Browser. Отключение — **Настройки → Дополнительно**.
-- **Ещё → Отправить отзыв** отправляет сообщение вендору Donut
-  (`api.donutbrowser.com`), а не команде JFT — см.
-  [SECURITY.md](../SECURITY.md#известные-ограничения). Об ошибках JFT пишите в
-  issues репозитория <https://github.com/JFT-git/donutbrowser>.
+- Об ошибках пишите в issues репозитория <https://github.com/JFT-git/donutbrowser>.
 
 Проблемы — [TROUBLESHOOTING.md](TROUBLESHOOTING.md).

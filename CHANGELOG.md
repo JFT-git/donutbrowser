@@ -2,6 +2,22 @@
 
 ## JFT Browser — Unreleased (develop)
 
+## JFT Browser v0.39.1 (2026-12-22)
+
+### Fixed
+- macOS: the app opened as "damaged". The bundle is now signed as a whole (ad hoc), and CI refuses a bundle whose signature does not verify.
+- An update no longer deletes a `Donut Browser.app` next to JFT Browser, and a start no longer removes Donut Browser's autostart entry and files.
+- Settings → Mode of operation opens the sync server settings; before, only a profile's sync dialog did.
+- Windows: an EXE installation updates with the EXE and an MSI installation with the MSI.
+
+### Added
+- Update server that watches GitHub releases, inside JFT Server or alone without a database (`jft-server updates`, `deploy/docker-compose.updates.yml`). It offers only releases whose files match `SHA256SUMS.txt`.
+
+### Changed
+- The addresses of Donut's cloud are no longer in the app, and `donut-sync` has no default account server.
+- Wayfern's version list is not requested unless Wayfern is installed or a profile uses it.
+- Cloud-only tabs, tips and shortcuts are hidden.
+
 ### Changed
 - Linux packages are no longer built for releases or on pushes to `main`; `build-linux.yml` runs on demand.
 - AppImage repack makes the extracted AppDir world-readable (new `appimagetool` refuses private AppDirs).

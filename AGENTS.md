@@ -62,7 +62,7 @@ donutbrowser/                         # JFT Browser (the repository keeps the up
 │   ├── src/
 │   │   ├── lib.rs                    # Tauri command registration (100+ commands)
 │   │   ├── branding.rs               # JFT identity: product name, data dir names (JFTBrowser), release repository, source and upstream URLs
-│   │   ├── deployment.rs             # Local / Self-Hosted / Enterprise modes; refuses Donut cloud sign-in unless JFT_ALLOW_DONUT_CLOUD=1
+│   │   ├── deployment.rs             # Local / Self-Hosted / Enterprise modes; there is no Donut cloud (its addresses in cloud_auth.rs are `.invalid`)
 │   │   ├── browser_runner.rs         # Profile launch/kill orchestration (shared route setup, then the Wayfern or Chromium branch)
 │   │   ├── browser.rs               # BrowserType { Wayfern, Chromium }, Browser trait & launch logic
 │   │   ├── engines/                  # Open Chromium engine: snapshot bucket + MD5/CRC32C/SHA-256 checks (snapshots.rs), install records (install.rs), command line (chromium.rs), Engine Manager commands (commands.rs), #[ignore] isolation test
@@ -92,7 +92,7 @@ donutbrowser/                         # JFT Browser (the repository keeps the up
 │   │   ├── recipes.rs               # Thin client for cloud recipes; storage and replay stay in the cloud
 │   │   ├── agent_schedules.rs       # Thin client for scheduled recipes (paid plans; the cloud checks the plan)
 │   │   ├── cloud_api.rs             # Signed-in JSON calls to Donut cloud, with token refresh and error codes (unused while sign-in is off)
-│   │   ├── feedback.rs              # Feedback from the dialog and the send_feedback MCP tool, optional redacted logs; still posts to api.donutbrowser.com (known gap, SECURITY.md)
+│   │   ├── feedback.rs              # Feedback from the dialog and the send_feedback MCP tool, optional redacted logs; sending is off (it went to the vendor)
 │   │   ├── sync/                    # Cloud sync (engine, encryption, manifest, scheduler, lease: one device at a time per profile)
 │   │   ├── vpn/                     # WireGuard and AmneziaWG tunnels (amnezia.rs: the obfuscation that gets past DPI)
 │   │   ├── ramfs/                   # Windows RAM volume for ephemeral profiles: in-memory file system on WinFsp, hosted by donut-proxy
@@ -129,11 +129,11 @@ donutbrowser/                         # JFT Browser (the repository keeps the up
 │   │   └── cloud_auth.rs           # Cloud authentication
 │   ├── tests/                      # Integration tests
 │   └── Cargo.toml                  # Rust dependencies
-├── donut-sync/                     # Sync server in Rust (self-hostable, unmodified from upstream): auth, presigned S3 URLs, team rules
+├── donut-sync/                     # Sync server in Rust (self-hostable, one JFT change: no default DONUT_API_URL): auth, presigned S3 URLs, team rules
 │   ├── src/                        # http.rs routing, sync.rs object routes, locks.rs profile leases (/v1/locks/*), auth.rs, s3.rs + sigv4.rs, subscribe.rs (SSE),
 │   │                               # at_rest.rs + sealed_store.rs + transfer.rs (optional encryption at rest, SYNC_AT_REST_KEY), migrate.rs (migrate/verify-at-rest)
 │   └── tests/                      # End-to-end tests: the binary against the compose S3 server
-├── jft-server/                     # JFT control server (axum + sqlx/PostgreSQL 17): accounts, TOTP, OIDC, orgs, RBAC, quotas, profile registry, API keys, audit, backups, update feed, sync tokens for donut-sync
+├── jft-server/                     # JFT control server (axum + sqlx/PostgreSQL 17): accounts, TOTP, OIDC, orgs, RBAC, quotas, profile registry, API keys, audit, backups, update feed (watches GitHub releases, github_updates.rs; alone: `jft-server updates`), sync tokens for donut-sync
 ├── jft-admin/                      # Web admin panel (Vite + React 19 + Tailwind 4 + shadcn/ui + TanStack Query/Table + Zod), served by Caddy at /admin/; `pnpm build && pnpm test && pnpm lint`, Playwright e2e in `e2e/`
 │   ├── src/                        # routes/, auth/, rbac.rs, quota.rs, ratelimit.rs, audit.rs, backup.rs, config.rs (env), main.rs (CLI: serve, migrate, create-admin, backup, healthcheck)
 │   ├── migrations/                 # Embedded SQL migrations
