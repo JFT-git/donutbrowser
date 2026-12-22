@@ -1,11 +1,13 @@
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
 use jft_server::audit::{AuditResult, record_system};
 use jft_server::backup::BackupTools;
-use jft_server::config::Config;
+use jft_server::config::{Config, GithubUpdatesConfig};
+use jft_server::github_updates::{GithubUpdates, standalone_router};
 use jft_server::{AppState, auth, db, telemetry, util};
 use uuid::Uuid;
 
@@ -24,6 +26,8 @@ struct Cli {
 enum Command {
   /// Run the HTTP server (the default).
   Serve,
+  /// Run only the update server: desktop updates from GitHub releases, no database.
+  Updates,
   /// Apply database migrations and exit.
   Migrate,
   /// Create a Super Administrator. The password comes from JFT_ADMIN_PASSWORD or stdin.
@@ -239,6 +243,9 @@ async fn serve() -> anyhow::Result<()> {
     tracing::warn!("JFT_SYNC_JWT_PRIVATE_KEY is not set: /api/v1/sync/token is off");
   }
   jft_server::spawn_housekeeping(pool);
+  if let Some(updates) = &state.github_updates {
+    updates.spawn();
+  }
   #[cfg(unix)]
   if let Some(path) = &config.listen_unix {
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
@@ -266,12 +273,29 @@ async fn serve() -> anyhow::Result<()> {
   Ok(())
 }
 
+async fn serve_updates() -> anyhow::Result<()> {
+  let config = GithubUpdatesConfig::from_env()?.ok_or_else(|| {
+    anyhow::anyhow!("the update server needs JFT_UPDATES_GITHUB_REPO=owner/name, not off")
+  })?;
+  let address = std::env::var("JFT_LISTEN_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_string());
+  let repository = config.repository.clone();
+  let updates = Arc::new(GithubUpdates::new(config)?);
+  updates.spawn();
+  let listener = tokio::net::TcpListener::bind(&address).await?;
+  tracing::info!(address = %listener.local_addr()?, repository, "JFT update server listening");
+  axum::serve(listener, standalone_router(updates))
+    .with_graceful_shutdown(jft_server::shutdown_signal())
+    .await?;
+  Ok(())
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
   telemetry::init();
   let cli = Cli::parse();
   let result = match cli.command.unwrap_or(Command::Serve) {
     Command::Serve => serve().await,
+    Command::Updates => serve_updates().await,
     Command::Migrate => {
       async {
         let pool = db::connect_with_retry(&Config::database_url()?, 2, 30).await?;

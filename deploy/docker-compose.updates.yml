@@ -1,0 +1,36 @@
+# The dedicated update server on its own: it watches the JFT Browser releases on
+# GitHub and gives desktop apps the verified list. No database and no secrets.
+#
+#   UPDATES_DOMAIN=updates.example.com docker compose -f docker-compose.updates.yml up -d --build
+#
+# Then set https://updates.example.com as the update server in JFT Browser
+# (Settings -> Mode of operation). A full JFT Server does the same by itself.
+name: jft-updates
+
+services:
+  updates:
+    build:
+      context: ../jft-server
+    image: jft-server:local
+    command: ["updates"]
+    restart: unless-stopped
+    environment:
+      JFT_LISTEN_ADDR: 0.0.0.0:8080
+      JFT_UPDATES_GITHUB_REPO: ${JFT_UPDATES_GITHUB_REPO:-JFT-git/donutbrowser}
+      JFT_UPDATES_GITHUB_INTERVAL_SECS: ${JFT_UPDATES_GITHUB_INTERVAL_SECS:-600}
+      JFT_UPDATES_GITHUB_TOKEN: ${JFT_UPDATES_GITHUB_TOKEN:-}
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${UPDATES_DOMAIN:?set UPDATES_DOMAIN}", "--to", "updates:8080"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+    depends_on:
+      - updates
+
+volumes:
+  caddy_data:

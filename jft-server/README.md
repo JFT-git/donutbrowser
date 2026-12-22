@@ -93,6 +93,9 @@ OpenAPI без запуска сервера; из него `jft-admin` гене
 | `JFT_SYNC_PUBLIC_URL` | — | адрес `donut-sync`, возвращается вместе с токеном |
 | `JFT_SYNC_BACKEND_KEY` / `_FILE` | — | ключ `x-internal-key` от `donut-sync` (включает `/api/auth/internal/*`) |
 | `JFT_SYNC_NAMESPACE_MODE` | `team-scope` | `team-scope` или `token` (см. docs/SERVER_API.md) |
+| `JFT_UPDATES_GITHUB_REPO` | `JFT-git/donutbrowser` | репозиторий, за релизами которого следит сервер обновлений; `off` — выключить |
+| `JFT_UPDATES_GITHUB_INTERVAL_SECS` | `600` | период проверки GitHub (не меньше 60) |
+| `JFT_UPDATES_GITHUB_TOKEN` / `_FILE` | — | необязательный токен GitHub (повышает лимит запросов) |
 | `JFT_OIDC_ISSUER`, `JFT_OIDC_CLIENT_ID`, `JFT_OIDC_CLIENT_SECRET[_FILE]`, `JFT_OIDC_REDIRECT_URI`, `JFT_OIDC_SCOPES`, `JFT_OIDC_LINK_BY_EMAIL` | — | OIDC (выключен, пока не задан issuer) |
 | `JFT_BACKUP_DIR` | `./backups` | каталог дампов |
 | `JFT_PG_DUMP`, `JFT_PG_RESTORE` | `pg_dump`, `pg_restore` | пути к утилитам |

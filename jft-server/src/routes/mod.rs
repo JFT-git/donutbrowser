@@ -168,6 +168,7 @@ pub fn api() -> (Router<AppState>, utoipa::openapi::OpenApi) {
     .routes(routes!(updates::delete_release))
     .routes(routes!(updates::release_checksums))
     .routes(routes!(updates::check_update))
+    .routes(routes!(updates::update_status))
     .routes(routes!(sync::issue_token))
     .routes(routes!(policies::get_policies, policies::set_policies))
     .routes(routes!(dashboard::dashboard))

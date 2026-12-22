@@ -2,6 +2,9 @@
 //! detached signatures made offline by the release pipeline); the server
 //! stores them and never signs anything, so no private key lives here.
 //!
+//! Releases of the watched GitHub repository (`github_updates.rs`) are listed
+//! beside them; a release published here wins over one with the same tag there.
+//!
 //! Two read formats:
 //! - `GET /api/v1/updates/releases?channel=` returns GitHub-release-shaped JSON,
 //!   newest first, which the desktop app's updater reads, with a
@@ -25,6 +28,7 @@ use crate::AppState;
 use crate::audit::Audit;
 use crate::auth::Principal;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::github_updates::UpdateSourceStatus;
 use crate::middleware::ClientIp;
 use crate::rbac::Permission;
 use crate::routes::limit_ip;
@@ -66,7 +70,7 @@ pub struct PublishRelease {
   pub assets: Vec<AssetInput>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Clone, Serialize, ToSchema)]
 pub struct GithubAsset {
   pub name: String,
   pub browser_download_url: String,
@@ -75,7 +79,7 @@ pub struct GithubAsset {
   pub digest: String,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Clone, Serialize, ToSchema)]
 pub struct GithubRelease {
   pub tag_name: String,
   pub name: String,
@@ -125,7 +129,7 @@ fn nightly_parts(tag: &str) -> Option<(u32, &str)> {
     .and_then(|(d, h)| Some((d?, h)))
 }
 
-fn normalize_sha256(value: &str) -> AppResult<String> {
+pub(crate) fn normalize_sha256(value: &str) -> AppResult<String> {
   let hex = value
     .trim()
     .trim_start_matches("sha256:")
@@ -151,6 +155,35 @@ fn offered(channel: &str) -> &'static [&'static str] {
     "nightly" => &["nightly"],
     _ => &["stable"],
   }
+}
+
+/// The channel of a GitHub release, or `None` for a tag that is no version.
+pub(crate) fn channel_of(tag: &str, prerelease: bool) -> Option<&'static str> {
+  if nightly_parts(tag).is_some() {
+    return Some("nightly");
+  }
+  let version = tag.strip_prefix('v').and_then(parse_version)?;
+  Some(if prerelease || !version.pre.is_empty() {
+    "beta"
+  } else {
+    "stable"
+  })
+}
+
+/// What a client on `channel` is offered, newest first: by version for stable
+/// and beta, by publish time for nightly.
+pub(crate) fn feed_for(channel: &str, mut releases: Vec<GithubRelease>) -> Vec<GithubRelease> {
+  releases.retain(|r| {
+    channel_of(&r.tag_name, r.prerelease).is_some_and(|c| offered(channel).contains(&c))
+  });
+  releases.sort_by(|a, b| {
+    let by_date = b.published_at.cmp(&a.published_at);
+    match (parse_version(&a.tag_name), parse_version(&b.tag_name)) {
+      (Some(va), Some(vb)) => vb.cmp(&va).then(by_date),
+      _ => by_date,
+    }
+  });
+  releases
 }
 
 #[derive(Serialize, ToSchema)]
@@ -418,10 +451,9 @@ pub async fn list_releases(
     60,
   )?;
   let channel = channel_param(params.channel.as_deref().unwrap_or("stable"))?;
-  let mut releases = releases_with_assets(&state, offered(channel)).await?;
-  sort_newest_first(&mut releases);
+  let releases = releases_with_assets(&state, offered(channel)).await?;
   let public_url = state.config.public_url.clone();
-  let feed = releases
+  let mut feed: Vec<GithubRelease> = releases
     .into_iter()
     .map(|(release, assets)| {
       let mut out: Vec<GithubAsset> = assets
@@ -461,7 +493,43 @@ pub async fn list_releases(
       }
     })
     .collect();
-  Ok(Json(feed))
+  if let Some(github) = &state.github_updates {
+    let published: HashSet<String> = feed.iter().map(|r| r.tag_name.clone()).collect();
+    feed.extend(
+      github
+        .releases()
+        .into_iter()
+        .filter(|r| !published.contains(&r.tag_name)),
+    );
+  }
+  Ok(Json(feed_for(channel, feed)))
+}
+
+#[utoipa::path(get, path = "/api/v1/updates/status", tag = "updates",
+  responses((status = 200, description = "The watched GitHub repository and its last check", body = UpdateSourceStatus),
+            (status = 429, body = crate::error::ErrorBody)))]
+pub async fn update_status(
+  State(state): State<AppState>,
+  Extension(ip): Extension<ClientIp>,
+) -> AppResult<Json<UpdateSourceStatus>> {
+  limit_ip(
+    &state,
+    &ip,
+    "updates",
+    state.config.public_rate_limit_per_minute,
+    60,
+  )?;
+  Ok(Json(state.github_updates.as_ref().map_or(
+    UpdateSourceStatus {
+      repository: None,
+      loaded: false,
+      checked_at: None,
+      last_error: None,
+      latest_stable: None,
+      latest_beta: None,
+    },
+    |github| github.status(),
+  )))
 }
 
 #[utoipa::path(get, path = "/api/v1/updates/releases/{tag}/SHA256SUMS.txt", tag = "updates",

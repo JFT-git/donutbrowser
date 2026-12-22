@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 
+pub const DEFAULT_UPDATES_REPO: &str = "JFT-git/donutbrowser";
 pub const DEFAULT_SOURCE_URL: &str = "https://github.com/JFT-git/donutbrowser";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +28,53 @@ pub struct OidcConfig {
   pub redirect_uri: String,
   pub scopes: String,
   pub link_by_email: bool,
+}
+
+/// The GitHub repository whose releases the update feed offers.
+#[derive(Clone)]
+pub struct GithubUpdatesConfig {
+  /// `owner/name`.
+  pub repository: String,
+  pub api_url: String,
+  /// Optional: raises GitHub's limit of 60 requests an hour per address.
+  pub token: Option<String>,
+  pub interval: Duration,
+}
+
+impl GithubUpdatesConfig {
+  /// `None` when `JFT_UPDATES_GITHUB_REPO=off`.
+  pub fn from_env() -> anyhow::Result<Option<Self>> {
+    let repository =
+      var("JFT_UPDATES_GITHUB_REPO").unwrap_or_else(|| DEFAULT_UPDATES_REPO.to_string());
+    if repository == "off" {
+      return Ok(None);
+    }
+    let valid = |part: &str| {
+      !part.is_empty()
+        && part
+          .bytes()
+          .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    };
+    if !repository
+      .split_once('/')
+      .is_some_and(|(owner, name)| valid(owner) && valid(name))
+    {
+      bail!("JFT_UPDATES_GITHUB_REPO must be owner/name or off, not {repository}");
+    }
+    let interval = secs("JFT_UPDATES_GITHUB_INTERVAL_SECS", 600)?;
+    if interval < Duration::from_secs(60) {
+      bail!("JFT_UPDATES_GITHUB_INTERVAL_SECS must be at least 60");
+    }
+    Ok(Some(Self {
+      repository,
+      api_url: var("JFT_UPDATES_GITHUB_API_URL")
+        .unwrap_or_else(|| "https://api.github.com".to_string())
+        .trim_end_matches('/')
+        .to_string(),
+      token: secret("JFT_UPDATES_GITHUB_TOKEN")?,
+      interval,
+    }))
+  }
 }
 
 #[derive(Clone)]
@@ -58,6 +106,7 @@ pub struct Config {
   pub backup_dir: PathBuf,
   pub pg_dump_path: String,
   pub pg_restore_path: String,
+  pub github_updates: Option<GithubUpdatesConfig>,
 }
 
 impl std::fmt::Debug for Config {
@@ -198,6 +247,7 @@ impl Config {
       backup_dir: PathBuf::from(var("JFT_BACKUP_DIR").unwrap_or_else(|| "./backups".to_string())),
       pg_dump_path: var("JFT_PG_DUMP").unwrap_or_else(|| "pg_dump".to_string()),
       pg_restore_path: var("JFT_PG_RESTORE").unwrap_or_else(|| "pg_restore".to_string()),
+      github_updates: GithubUpdatesConfig::from_env()?,
     })
   }
 }

@@ -4850,6 +4850,35 @@
         }
       }
     },
+    "/api/v1/updates/status": {
+      "get": {
+        "tags": [
+          "updates"
+        ],
+        "operationId": "update_status",
+        "responses": {
+          "200": {
+            "description": "The watched GitHub repository and its last check",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateSourceStatus"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/updates/{channel}/{target}/{arch}": {
       "get": {
         "tags": [
@@ -8381,6 +8410,51 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "UpdateSourceStatus": {
+        "type": "object",
+        "required": [
+          "loaded"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last check that succeeded."
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last check failed; null after a good one."
+          },
+          "latest_beta": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "latest_stable": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "loaded": {
+            "type": "boolean",
+            "description": "Whether a list was read from GitHub since the start."
+          },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`owner/name`, or null when this server does not watch GitHub."
           }
         }
       },

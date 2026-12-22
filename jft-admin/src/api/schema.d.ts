@@ -1076,6 +1076,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/updates/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["update_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/updates/{channel}/{target}/{arch}": {
         parameters: {
             query?: never;
@@ -2166,6 +2182,18 @@ export interface components {
             tags?: string[] | null;
             /** Format: uuid */
             template_id?: string | null;
+        };
+        UpdateSourceStatus: {
+            /** @description The last check that succeeded. */
+            checked_at?: string | null;
+            /** @description Why the last check failed; null after a good one. */
+            last_error?: string | null;
+            latest_beta?: string | null;
+            latest_stable?: string | null;
+            /** @description Whether a list was read from GitHub since the start. */
+            loaded: boolean;
+            /** @description `owner/name`, or null when this server does not watch GitHub. */
+            repository?: string | null;
         };
         UpdateUser: {
             /** Format: uuid */
@@ -5090,6 +5118,34 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The watched GitHub repository and its last check */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateSourceStatus"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

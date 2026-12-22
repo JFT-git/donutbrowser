@@ -9,6 +9,7 @@ pub mod backup;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod github_updates;
 pub mod metrics;
 pub mod middleware;
 pub mod quota;
@@ -30,6 +31,7 @@ use tokio::net::TcpListener;
 use crate::auth::oidc::OidcClient;
 use crate::auth::tokens::{AccessKeys, SyncSigner};
 use crate::config::Config;
+use crate::github_updates::GithubUpdates;
 use crate::metrics::Metrics;
 use crate::ratelimit::RateLimiter;
 
@@ -41,6 +43,8 @@ pub struct StateInner {
   pub metrics: Metrics,
   pub limiter: RateLimiter,
   pub oidc: Option<OidcClient>,
+  /// Releases of the watched GitHub repository; `None` when that is off.
+  pub github_updates: Option<Arc<GithubUpdates>>,
   /// Outgoing HTTP (OIDC provider, donut-sync status probe).
   pub http: reqwest::Client,
 }
@@ -70,7 +74,14 @@ impl AppState {
       .oidc
       .clone()
       .map(|c| OidcClient::new(c, http.clone()));
+    let github_updates = config
+      .github_updates
+      .clone()
+      .map(GithubUpdates::new)
+      .transpose()?
+      .map(Arc::new);
     Ok(Self(Arc::new(StateInner {
+      github_updates,
       access: AccessKeys::new(&config.token_secret)?,
       sync_signer,
       metrics: Metrics::new()?,

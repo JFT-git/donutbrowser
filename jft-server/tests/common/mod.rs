@@ -60,6 +60,7 @@ pub fn test_config(database_url: String) -> Config {
     backup_dir: std::env::temp_dir().join(format!("jft-test-backups-{}", Uuid::new_v4())),
     pg_dump_path: pg_tool("pg_dump"),
     pg_restore_path: pg_tool("pg_restore"),
+    github_updates: None,
   }
 }
 
@@ -76,6 +77,7 @@ pub struct TestServer {
   pub http: reqwest::Client,
   pub db: PgPool,
   pub config: Config,
+  github: Option<std::sync::Arc<jft_server::github_updates::GithubUpdates>>,
   shutdown: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
@@ -106,6 +108,11 @@ pub async fn fresh_database() -> (String, PgPool) {
 }
 
 impl TestServer {
+  #[allow(dead_code)]
+  pub async fn github_refresh(&self) {
+    self.github.as_ref().unwrap().refresh().await.unwrap();
+  }
+
   pub async fn start() -> Self {
     Self::start_with(|_| {}).await
   }
@@ -120,6 +127,7 @@ impl TestServer {
     let mut config = test_config(url);
     adjust(&mut config);
     let state = AppState::new(config.clone(), pool.clone()).expect("state");
+    let github = state.github_updates.clone();
     let socket = PathBuf::from(format!("/tmp/jft-t-{}.sock", Uuid::new_v4().simple()));
     let listener = tokio::net::UnixListener::bind(&socket).unwrap();
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -142,6 +150,7 @@ impl TestServer {
       http,
       db: pool,
       config,
+      github,
       shutdown: Some(tx),
     }
   }
@@ -159,6 +168,7 @@ impl TestServer {
     let mut config = test_config(url);
     adjust(&mut config, &format!("http://{address}"));
     let state = AppState::new(config.clone(), pool.clone()).expect("state");
+    let github = state.github_updates.clone();
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     tokio::spawn(async move {
       jft_server::serve(listener, state, async {
@@ -175,6 +185,7 @@ impl TestServer {
       .build()
       .unwrap();
     Self {
+      github,
       url: format!("http://{address}"),
       http,
       db: pool,
