@@ -1,6 +1,6 @@
 # Changelog
 
-## JFT Browser — Unreleased (develop)
+## JFT Browser v0.39.2 (2026-12-22)
 
 ### Added
 - VPN: besides WireGuard, a VLESS, VMess, Trojan or Hysteria2 link, or a proxy client running on this computer (FlClash, Clash Verge, v2rayN, NekoBox, Hiddify and others). Running clients are found by their usual ports and the system proxy settings.
