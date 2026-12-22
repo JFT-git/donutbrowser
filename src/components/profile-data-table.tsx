@@ -150,7 +150,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { ProBadge } from "@/components/ui/pro-badge";
 import {
   Table,
   TableBody,
@@ -198,7 +197,7 @@ import {
   DNS_BLOCKLIST_LEVELS,
   dnsBlocklistLabelKey,
 } from "@/lib/dns-blocklist-levels";
-import { canUseCookieBot } from "@/lib/entitlements";
+import { canRunInBulk, canUseCookieBot } from "@/lib/entitlements";
 import { formatRelativeTime } from "@/lib/flag-utils";
 import { lazyNamed } from "@/lib/lazy-named";
 import {
@@ -4433,13 +4432,17 @@ export function ProfilesDataTable({
     let run = 0;
     let stop = 0;
     for (const profile of selectedDragProfiles) {
+      if (!canRunInBulk(profile, bulkActionsUnlocked)) continue;
       const runtime = getRowRuntime(profile, tableMeta);
       if (runtime.isLaunching || runtime.isStopping) continue;
       if (runtime.isRunning) stop += 1;
       else run += 1;
     }
     return { run, stop };
-  }, [selectedDragProfiles, tableMeta]);
+  }, [selectedDragProfiles, tableMeta, bulkActionsUnlocked]);
+  const bulkRunOffered = selectedDragProfiles.some((profile) =>
+    canRunInBulk(profile, bulkActionsUnlocked),
+  );
 
   // Row motion. Rows slide to their new place when the order changes (sort,
   // filter, group, a row added or removed), never on scroll; rows that come
@@ -4888,51 +4891,33 @@ export function ProfilesDataTable({
       </div>
       <DataTableActionBar table={table}>
         <DataTableActionBarSelection table={table} />
-        {onBulkRun && (
-          <span className="relative inline-flex">
-            <DataTableActionBarAction
-              data-bulk-action="run"
-              data-count={bulkCounts.run}
-              tooltip={
-                bulkActionsUnlocked
-                  ? t("profiles.actionBar.runSelected")
-                  : t("profiles.actionBar.proRequired")
-              }
-              label={t("profiles.actionBar.runCount", {
-                count: bulkCounts.run,
-              })}
-              onClick={bulkActionsUnlocked ? onBulkRun : undefined}
-              disabled={!bulkActionsUnlocked || bulkCounts.run === 0}
-            >
-              <LuPlay className="fill-current" />
-            </DataTableActionBarAction>
-            {!bulkActionsUnlocked && (
-              <ProBadge className="pointer-events-none absolute -top-2 -right-2" />
-            )}
-          </span>
+        {onBulkRun && bulkRunOffered && (
+          <DataTableActionBarAction
+            data-bulk-action="run"
+            data-count={bulkCounts.run}
+            tooltip={t("profiles.actionBar.runSelected")}
+            label={t("profiles.actionBar.runCount", {
+              count: bulkCounts.run,
+            })}
+            onClick={onBulkRun}
+            disabled={bulkCounts.run === 0}
+          >
+            <LuPlay className="fill-current" />
+          </DataTableActionBarAction>
         )}
-        {onBulkStop && (
-          <span className="relative inline-flex">
-            <DataTableActionBarAction
-              data-bulk-action="stop"
-              data-count={bulkCounts.stop}
-              tooltip={
-                bulkActionsUnlocked
-                  ? t("profiles.actionBar.stopSelected")
-                  : t("profiles.actionBar.proRequired")
-              }
-              label={t("profiles.actionBar.stopCount", {
-                count: bulkCounts.stop,
-              })}
-              onClick={bulkActionsUnlocked ? onBulkStop : undefined}
-              disabled={!bulkActionsUnlocked || bulkCounts.stop === 0}
-            >
-              <LuSquare className="fill-current" />
-            </DataTableActionBarAction>
-            {!bulkActionsUnlocked && (
-              <ProBadge className="pointer-events-none absolute -top-2 -right-2" />
-            )}
-          </span>
+        {onBulkStop && bulkRunOffered && (
+          <DataTableActionBarAction
+            data-bulk-action="stop"
+            data-count={bulkCounts.stop}
+            tooltip={t("profiles.actionBar.stopSelected")}
+            label={t("profiles.actionBar.stopCount", {
+              count: bulkCounts.stop,
+            })}
+            onClick={onBulkStop}
+            disabled={bulkCounts.stop === 0}
+          >
+            <LuSquare className="fill-current" />
+          </DataTableActionBarAction>
         )}
         {onRunAgentTask && (
           <AgentTaskMenu
@@ -5014,16 +4999,12 @@ export function ProfilesDataTable({
                 {t("profiles.actionBar.enableSync")}
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem
-              disabled={!cookieBotUnlocked}
-              onSelect={() => {
-                if (cookieBotUnlocked) handleBulkCookieBotEnrol();
-              }}
-            >
-              <LuMoon />
-              {t("cookieBot.actionBar.enrol")}
-              {!cookieBotUnlocked && <ProBadge />}
-            </DropdownMenuItem>
+            {cookieBotUnlocked && (
+              <DropdownMenuItem onSelect={handleBulkCookieBotEnrol}>
+                <LuMoon />
+                {t("cookieBot.actionBar.enrol")}
+              </DropdownMenuItem>
+            )}
             {onBulkDelete && (
               <>
                 <DropdownMenuSeparator />

@@ -125,6 +125,7 @@ import { isCrossOsProfile } from "@/lib/browser-utils";
 import { fireSprinkleConfetti } from "@/lib/confetti";
 import type { CreateKind } from "@/lib/create-drafts";
 import {
+  canRunInBulk,
   canUseCookieBot,
   canUseRemoteControl,
   getEntitlements,
@@ -388,9 +389,8 @@ export default function Home() {
     isLoading: cloudAuthLoading,
   } = useCloudAuth();
   const crossOsUnlocked = getEntitlements(cloudUser).crossOsFingerprints;
-  // Bulk run/stop is a paid (browser automation) feature, matching the
-  // /v1/profiles/batch/run API gate. Free/solo users see the bulk Run/Stop
-  // actions disabled with a Pro badge.
+  // Bulk run/stop and live windows need this only for Wayfern profiles
+  // (`canRunInBulk`), matching the /v1/profiles/batch/run API gate.
   const automationUnlocked = getEntitlements(cloudUser).browserAutomation;
   // The rail needs to show a live run from every page, so the shell subscribes
   // to the shared cookie-bot store too. It is a module singleton, so this costs
@@ -758,6 +758,11 @@ export default function Home() {
 
   const handleRailNavigate = useCallback(
     (page: AppPage) => {
+      // Without the vendor's account page, sync is set up in its own dialog.
+      if (page === "account" && VENDOR_CLOUD_PAGES.has(page)) {
+        setSyncConfigDialogOpen(true);
+        return;
+      }
       const from = currentPageRef.current;
       const network = (p: AppPage) => p === "proxies" || p === "vpns";
       // Same page (or Proxies <-> VPNs, one page with two tabs): nothing
@@ -2441,7 +2446,10 @@ export default function Home() {
   const handleBulkRun = useCallback(() => {
     if (selectedProfiles.length === 0) return;
     const targets = profiles.filter(
-      (p) => selectedProfiles.includes(p.id) && !runningProfiles.has(p.id),
+      (p) =>
+        selectedProfiles.includes(p.id) &&
+        !runningProfiles.has(p.id) &&
+        canRunInBulk(p, automationUnlocked),
     );
     if (targets.length === 0) {
       showErrorToast(t("profiles.bulkRun.noneToRun"));
@@ -2452,7 +2460,14 @@ export default function Home() {
       return;
     }
     void executeBulkRun(targets);
-  }, [selectedProfiles, profiles, runningProfiles, executeBulkRun, t]);
+  }, [
+    selectedProfiles,
+    profiles,
+    runningProfiles,
+    automationUnlocked,
+    executeBulkRun,
+    t,
+  ]);
 
   const handleAskAgent = useCallback(
     (profileId: string | null) => {
@@ -2478,7 +2493,10 @@ export default function Home() {
   const handleBulkStop = useCallback(() => {
     if (selectedProfiles.length === 0) return;
     const targets = profiles.filter(
-      (p) => selectedProfiles.includes(p.id) && runningProfiles.has(p.id),
+      (p) =>
+        selectedProfiles.includes(p.id) &&
+        runningProfiles.has(p.id) &&
+        canRunInBulk(p, automationUnlocked),
     );
     if (targets.length === 0) {
       showErrorToast(t("profiles.bulkStop.noneToStop"));
@@ -2489,7 +2507,14 @@ export default function Home() {
       return;
     }
     void executeBulkStop(targets);
-  }, [selectedProfiles, profiles, runningProfiles, executeBulkStop, t]);
+  }, [
+    selectedProfiles,
+    profiles,
+    runningProfiles,
+    automationUnlocked,
+    executeBulkStop,
+    t,
+  ]);
 
   const handleCopyCookiesToProfile = useCallback((profile: BrowserProfile) => {
     setSelectedProfilesForCookies([profile.id]);

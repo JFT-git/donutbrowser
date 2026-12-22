@@ -1,4 +1,4 @@
-import type { CloudUser, Entitlements } from "@/types";
+import type { BrowserProfile, CloudUser, Entitlements } from "@/types";
 
 const DEFAULT_REQUESTS_PER_HOUR = 100;
 
@@ -244,4 +244,16 @@ export function canViewTeamActivity(
     Boolean(user?.teamId) &&
     (user?.teamRole === "owner" || user?.teamRole === "admin")
   );
+}
+
+/**
+ * Whether a profile may be started, stopped and watched together with others.
+ * Mirrors `deployment::automation_allowed`: Wayfern's vendor grants it with a
+ * plan, the open Chromium engine needs none.
+ */
+export function canRunInBulk(
+  profile: Pick<BrowserProfile, "browser">,
+  automationUnlocked: boolean,
+): boolean {
+  return profile.browser !== "wayfern" || automationUnlocked;
 }

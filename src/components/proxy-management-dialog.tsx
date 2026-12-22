@@ -79,7 +79,11 @@ import { parseBackendError, translateBackendError } from "@/lib/backend-errors";
 import { type CheckFilterLabels, checkFilters } from "@/lib/entity-checks";
 import { runProxyCheck, useProxyCheckFacts } from "@/lib/proxy-check-store";
 import { rotateProxyIps } from "@/lib/proxy-rotation";
-import { isFirstHopEncrypted, proxyProtocolToken } from "@/lib/proxy-string";
+import {
+  isFirstHopEncrypted,
+  isTunnelProxy,
+  proxyProtocolToken,
+} from "@/lib/proxy-string";
 import { canonicalProxyType, proxyTypeLabelKey } from "@/lib/proxy-type";
 import { invertTableSelection } from "@/lib/table-tools";
 import { contentColumnWidth } from "@/lib/text-width";
@@ -87,6 +91,7 @@ import { showErrorToast, showSuccessToast } from "@/lib/toast-utils";
 import { runVpnCheck, useVpnCheckFacts } from "@/lib/vpn-check-store";
 import type { BrowserProfile, StoredProxy, VpnConfig } from "@/types";
 import { ProxyCheckButton, ProxyUdpBadge } from "./proxy-check-button";
+import { TunnelProxyList } from "./tunnel-proxy-list";
 import { RippleButton } from "./ui/ripple";
 import { VpnCheckButton } from "./vpn-check-button";
 import { VpnFormDialog } from "./vpn-form-dialog";
@@ -222,6 +227,11 @@ export function ProxyManagementDialog({
           a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
         ),
     [rawProxies],
+  );
+
+  const tunnelProxies = useMemo(
+    () => storedProxies.filter((p) => isTunnelProxy(p.proxy_settings)),
+    [storedProxies],
   );
 
   // Listen for proxy sync status events
@@ -1193,7 +1203,7 @@ export function ProxyManagementDialog({
                   <AnimatedTabsTrigger value="vpns">
                     <span>{t("proxies.management.tabVpns")}</span>
                     <TickingCount
-                      value={vpnConfigs.length}
+                      value={vpnConfigs.length + tunnelProxies.length}
                       className="text-xs"
                     />
                   </AnimatedTabsTrigger>
@@ -1272,39 +1282,49 @@ export function ProxyManagementDialog({
                 value="vpns"
                 className="mt-4 min-h-0 flex-1 flex-col data-[state=active]:flex"
               >
-                <ManagedDataTable
-                  table={vpnsTable}
-                  tools={vpnsTableTools}
-                  loading={isLoadingVpns}
-                  empty={
-                    <EntityEmptyState
-                      entity="vpns"
-                      icon={LuShieldCheck}
-                      title={t("entities.empty.vpns.title")}
-                      description={t("entities.empty.vpns.body")}
-                    >
-                      <RippleButton
-                        size="sm"
-                        className="gap-2"
-                        onClick={handleCreateVpn}
+                {tunnelProxies.length > 0 && (
+                  <TunnelProxyList
+                    proxies={tunnelProxies}
+                    usage={proxyUsage}
+                    onEdit={handleEditProxy}
+                    onDelete={(proxy) => void handleDeleteProxy(proxy)}
+                  />
+                )}
+                {(tunnelProxies.length === 0 || vpnConfigs.length > 0) && (
+                  <ManagedDataTable
+                    table={vpnsTable}
+                    tools={vpnsTableTools}
+                    loading={isLoadingVpns}
+                    empty={
+                      <EntityEmptyState
+                        entity="vpns"
+                        icon={LuShieldCheck}
+                        title={t("entities.empty.vpns.title")}
+                        description={t("entities.empty.vpns.body")}
                       >
-                        <LuPlus className="size-4" />
-                        {t("proxies.management.newVpn")}
-                      </RippleButton>
-                      <RippleButton
-                        size="sm"
-                        variant="soft"
-                        className="gap-2"
-                        onClick={() => {
-                          setShowVpnImportDialog(true);
-                        }}
-                      >
-                        <LuUpload className="size-4" />
-                        {t("common.buttons.import")}
-                      </RippleButton>
-                    </EntityEmptyState>
-                  }
-                />
+                        <RippleButton
+                          size="sm"
+                          className="gap-2"
+                          onClick={handleCreateVpn}
+                        >
+                          <LuPlus className="size-4" />
+                          {t("proxies.management.newVpn")}
+                        </RippleButton>
+                        <RippleButton
+                          size="sm"
+                          variant="soft"
+                          className="gap-2"
+                          onClick={() => {
+                            setShowVpnImportDialog(true);
+                          }}
+                        >
+                          <LuUpload className="size-4" />
+                          {t("common.buttons.import")}
+                        </RippleButton>
+                      </EntityEmptyState>
+                    }
+                  />
+                )}
               </AnimatedTabsContent>
             </AnimatedTabs>
           </div>

@@ -522,7 +522,6 @@
       "copyCookies": "Cookieをコピー",
       "runSelected": "選択を実行",
       "stopSelected": "選択を停止",
-      "proRequired": "一括実行・停止には Pro プランが必要です",
       "distributeProxies": "プロキシを配分",
       "runCount": "{{count}} 件を実行",
       "stopCount": "{{count}} 件を停止",
@@ -596,7 +595,8 @@
       "noProxiesAvailable": "利用可能なプロキシまたはVPNがありません。このプロファイルのトラフィックをルーティングするために追加してください。",
       "search": "プロキシまたは VPN を検索...",
       "notFound": "プロキシまたは VPN が見つかりません。",
-      "searchWithCountries": "プロキシ、VPN、または国を検索..."
+      "searchWithCountries": "プロキシ、VPN、または国を検索...",
+      "addVpn": "VPN、VLESS、ローカルクライアントを追加"
     },
     "launchHook": {
       "label": "起動フックURL",
@@ -1087,7 +1087,7 @@
       "remoteDescription": "リモート MCP エンドポイントを直接呼び出すか、一覧にないクライアントに追加します。",
       "response": "レスポンス",
       "language": "言語",
-      "paid": "有料プランが必要です",
+      "paid": "Wayfern プロファイルには提供元のプランが必要です。Chromium には不要です",
       "tokenIncluded": "コピーしたコードにはトークン全体が含まれます。他人に共有しないでください。",
       "credentialIncluded": "コピーしたコードには資格情報全体が含まれます。他人に共有しないでください。",
       "languages": {
@@ -1600,7 +1600,6 @@
     "productSub": "プロダクトサブ",
     "brand": "ブランド",
     "brandVersion": "ブランドバージョン",
-    "proFeature": "これはPro機能です",
     "generateFingerprint": "フィンガープリントを生成",
     "regenerateFingerprint": "フィンガープリントを再生成",
     "regenerateConfirmTitle": "このフィンガープリントを再生成しますか？",
@@ -2077,9 +2076,9 @@
   "vpns": {
     "form": {
       "titleEdit": "VPN を編集",
-      "titleCreate": "WireGuard VPN を作成",
+      "titleCreate": "VPN を作成",
       "descEdit": "VPN 設定の名前と WireGuard の設定を変更します。",
-      "descCreate": "WireGuard インターフェースとピアの詳細を入力してください。",
+      "descCreate": "WireGuard トンネル、共有リンク、またはこのコンピューターで動作中のプロキシクライアントを使います。",
       "name": "名前",
       "namePlaceholder": "例: 自宅 WireGuard",
       "privateKey": "秘密鍵",
@@ -2110,7 +2109,23 @@
       "updated": "VPN を正常に更新しました",
       "created": "WireGuard VPN を正常に作成しました",
       "updateFailed": "VPN の更新に失敗しました: {{error}}",
-      "createFailed": "VPN の作成に失敗しました: {{error}}"
+      "createFailed": "VPN の作成に失敗しました: {{error}}",
+      "kind": "接続の種類",
+      "kinds": {
+        "wireguard": "WireGuard",
+        "link": "VLESS などのリンク",
+        "local": "ローカルクライアント"
+      },
+      "linkHint": "プロバイダーや他のクライアントの vless://、vmess://、trojan://、hysteria2:// リンクを貼り付けてください。",
+      "localFound": "このコンピューターで動作中",
+      "localSearch": "再検索",
+      "localSearching": "動作中のクライアントを検索中…",
+      "localNone": "動作中のクライアントが見つかりません。FlClash、Clash Verge、v2rayN、Hiddify などを起動して再検索するか、下にポートを入力してください。",
+      "localNeedsAuth": "パスワードが必要",
+      "localSystemProxy": "システムプロキシ",
+      "localHint": "プロファイルを開いている間はクライアントを起動しておく必要があります。どのサーバーを経由するかはクライアント側のルールで決まります。",
+      "localPortInvalid": "1～65535 のポートを入力してください。",
+      "connectionCreated": "接続を作成しました。プロファイルで選択できます。"
     },
     "import": {
       "title": "VPN 設定をインポート",
@@ -2145,6 +2160,9 @@
       "deleteFailed": "VPN の削除に失敗しました",
       "deleteTitle": "VPN を削除",
       "deleteDescription": "この操作は取り消せません。VPN「{{name}}」は完全に削除されます。"
+    },
+    "tunnels": {
+      "title": "共有リンクとローカルクライアント"
     }
   },
   "importProfile": {
@@ -5344,7 +5362,7 @@
       },
       "vpns": {
         "title": "VPN はまだありません",
-        "body": "WireGuard VPN はプロファイルの通信を暗号化されたトンネルで運びます。"
+        "body": "WireGuard、VLESS などの共有リンク、または FlClash などこのコンピューターのプロキシクライアントを使えます。"
       },
       "groups": {
         "title": "グループはまだありません",
@@ -5499,10 +5517,9 @@
     "showWindow": "ウィンドウを表示",
     "liveWindowLabel": "{{name}} のページ",
     "useHere": "{{name}} のウィンドウをここで操作",
-    "locked": "実行中のプロファイルのライブプレビューは Pro 以上のプランに含まれます。",
-    "seePlans": "プランを見る",
     "empty": "実行中のプロファイルはありません",
-    "emptyBody": "プロファイルを起動すると、そのウィンドウがここに表示されます。"
+    "emptyBody": "プロファイルを起動すると、そのウィンドウがここに表示されます。",
+    "wayfernSkipped": "Wayfern のウィンドウはここに表示されません。提供元の有料プランでのみ利用できます。"
   },
   "whatsNew": {
     "updated": "{{version}} にアップデートしました",

@@ -522,7 +522,6 @@
       "copyCookies": "Çerezleri kopyala",
       "runSelected": "Seçilenleri çalıştır",
       "stopSelected": "Seçilenleri durdur",
-      "proRequired": "Toplu çalıştırma/durdurma için Pro plan gerekli",
       "distributeProxies": "Proxy'leri dağıt",
       "runCount": "{{count}} çalıştır",
       "stopCount": "{{count}} durdur",
@@ -596,7 +595,8 @@
       "noProxiesAvailable": "Kullanılabilir proxy veya VPN yok. Bu profilin trafiğini yönlendirmek için bir tane ekleyin.",
       "search": "Proxy veya VPN ara...",
       "notFound": "Proxy veya VPN bulunamadı.",
-      "searchWithCountries": "Proxy, VPN veya ülke ara..."
+      "searchWithCountries": "Proxy, VPN veya ülke ara...",
+      "addVpn": "VPN, VLESS veya yerel istemci ekle"
     },
     "launchHook": {
       "label": "Başlatma Kancası URL'si",
@@ -1087,7 +1087,7 @@
       "remoteDescription": "Uzak MCP uç noktasını doğrudan çağırın veya listede olmayan bir istemciye ekleyin.",
       "response": "Yanıt",
       "language": "Dil",
-      "paid": "Ücretli plan gerektirir",
+      "paid": "Wayfern profilleri üreticisinin planını gerektirir, Chromium profilleri gerektirmez",
       "tokenIncluded": "Kopyalanan kod tam token'ınızı içerir. Gizli tutun.",
       "credentialIncluded": "Kopyalanan kod tam kimlik bilginizi içerir. Gizli tutun.",
       "languages": {
@@ -1600,7 +1600,6 @@
     "productSub": "Ürün Alt Bilgisi",
     "brand": "Marka",
     "brandVersion": "Marka Sürümü",
-    "proFeature": "Bu bir Pro özelliğidir",
     "generateFingerprint": "Parmak İzi Oluştur",
     "regenerateFingerprint": "Parmak izini yeniden oluştur",
     "regenerateConfirmTitle": "Bu parmak izi yeniden oluşturulsun mu?",
@@ -2077,9 +2076,9 @@
   "vpns": {
     "form": {
       "titleEdit": "VPN'i Düzenle",
-      "titleCreate": "WireGuard VPN Oluştur",
+      "titleCreate": "VPN oluştur",
       "descEdit": "VPN yapılandırmanızın adını ve WireGuard ayarlarını değiştirin.",
-      "descCreate": "WireGuard arayüz ve eş (peer) bilgilerinizi girin.",
+      "descCreate": "Bir WireGuard tüneli, paylaşım bağlantısı veya bu bilgisayarda çalışan bir proxy istemcisi kullanın.",
       "name": "Ad",
       "namePlaceholder": "örn. Ev WireGuard",
       "privateKey": "Özel Anahtar",
@@ -2110,7 +2109,23 @@
       "updated": "VPN başarıyla güncellendi",
       "created": "WireGuard VPN başarıyla oluşturuldu",
       "updateFailed": "VPN güncellenemedi: {{error}}",
-      "createFailed": "VPN oluşturulamadı: {{error}}"
+      "createFailed": "VPN oluşturulamadı: {{error}}",
+      "kind": "Bağlantı türü",
+      "kinds": {
+        "wireguard": "WireGuard",
+        "link": "VLESS ve diğer bağlantılar",
+        "local": "Yerel istemci"
+      },
+      "linkHint": "Sağlayıcınızdan veya başka bir istemciden aldığınız vless://, vmess://, trojan:// ya da hysteria2:// bağlantısını yapıştırın.",
+      "localFound": "Bu bilgisayarda çalışanlar",
+      "localSearch": "Yeniden ara",
+      "localSearching": "Çalışan istemciler aranıyor…",
+      "localNone": "Çalışan istemci bulunamadı. FlClash, Clash Verge, v2rayN, Hiddify veya başka bir istemciyi başlatıp yeniden arayın ya da portunu aşağıya girin.",
+      "localNeedsAuth": "parola gerekli",
+      "localSystemProxy": "Sistem proxy'si",
+      "localHint": "Profil açıkken istemcinin çalışıyor olması gerekir. Trafiğin hangi sunucudan geçeceğini istemcinin kendi kuralları belirler.",
+      "localPortInvalid": "1 ile 65535 arasında bir port girin.",
+      "connectionCreated": "Bağlantı oluşturuldu. Artık profillerde seçilebilir."
     },
     "import": {
       "title": "VPN Yapılandırması İçe Aktar",
@@ -2145,6 +2160,9 @@
       "deleteFailed": "VPN silinemedi",
       "deleteTitle": "VPN'i Sil",
       "deleteDescription": "Bu işlem geri alınamaz. \"{{name}}\" VPN'i kalıcı olarak silinecek."
+    },
+    "tunnels": {
+      "title": "Paylaşım bağlantıları ve yerel istemciler"
     }
   },
   "importProfile": {
@@ -5344,7 +5362,7 @@
       },
       "vpns": {
         "title": "Henüz VPN yok",
-        "body": "WireGuard VPN, bir profilin trafiğini şifreli bir tünelden geçirir."
+        "body": "WireGuard, VLESS ve diğer paylaşım bağlantıları ya da FlClash gibi bu bilgisayardaki bir proxy istemcisi."
       },
       "groups": {
         "title": "Henüz grup yok",
@@ -5499,10 +5517,9 @@
     "showWindow": "Pencereyi göster",
     "liveWindowLabel": "{{name}} sayfası",
     "useHere": "{{name}} penceresini burada kullan",
-    "locked": "Çalışan profillerin canlı önizlemeleri Pro ve üstü planlara dahildir.",
-    "seePlans": "Planları gör",
     "empty": "Çalışan profil yok",
-    "emptyBody": "Penceresini burada görmek için bir profil çalıştırın."
+    "emptyBody": "Penceresini burada görmek için bir profil çalıştırın.",
+    "wayfernSkipped": "Wayfern pencereleri burada gösterilmez: üreticisi bunu yalnızca ücretli planla sunuyor."
   },
   "whatsNew": {
     "updated": "{{version}} sürümüne güncellendi",

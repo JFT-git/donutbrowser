@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useShareLink } from "@/hooks/use-share-link";
 import { translateBackendError } from "@/lib/backend-errors";
 import { clearCreateDraft, useCreateDraft } from "@/lib/create-drafts";
 import { looksLikeRotationUrl } from "@/lib/proxy-rotation";
@@ -117,20 +118,6 @@ const TYPE_GROUPS = [
   },
 ] as const;
 
-/** What `validate_vless_uri` reads out of a share link Donut can use. */
-interface ShareLinkSummary {
-  proxy_type: string;
-  host: string;
-  port: number;
-}
-
-/** The backend's answer for one exact link. */
-interface ShareLinkValidation {
-  link: string;
-  summary: ShareLinkSummary | null;
-  error: string | null;
-}
-
 function formFromProxy(proxy: StoredProxy): ProxyFormData {
   return {
     name: proxy.name,
@@ -198,21 +185,10 @@ export function ProxyForm({
   useEffect(() => {
     onBusyChange?.(isSubmitting);
   }, [isSubmitting, onBusyChange]);
-  // A share link is read by the Rust parser alone: VMess hides its server in
-  // base64, and whether Donut can use a transport or a security layer is the
-  // parser's call. Ask it (below) and show the specific reason while the user
-  // is still editing rather than after they save. The answer is kept with the
-  // link it is for, so an answer for an older link never counts. Declared here
-  // because `handleSubmit` guards on it.
-  const [validation, setValidation] = useState<ShareLinkValidation | null>(
-    null,
+  const { summary: linkSummary, error: linkError } = useShareLink(
+    form.vless_uri,
+    isXrayProxyType(form.proxy_type),
   );
-  const trimmedLink = form.vless_uri.trim();
-  // A link left in the form after switching to, say, HTTP is not this proxy.
-  const isCurrentValidation =
-    isXrayProxyType(form.proxy_type) && validation?.link === trimmedLink;
-  const linkSummary = isCurrentValidation ? validation.summary : null;
-  const linkError = isCurrentValidation ? validation.error : null;
 
   const handleSubmit = useCallback(async () => {
     if (!form.name.trim()) {
@@ -396,35 +372,6 @@ export function ProxyForm({
   // to clear that silently retyped the proxy to `ss`.
   const typeItemValue = (type: string) =>
     type === canonicalType ? form.proxy_type : type;
-
-  // Nothing is set here synchronously. Clearing the answer on every keystroke
-  // made the textarea lose about one typed character in 50; the answer is
-  // matched to its link above instead.
-  useEffect(() => {
-    if (!isXray || trimmedLink.length === 0) {
-      return;
-    }
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      void invoke<ShareLinkSummary>("validate_vless_uri", { uri: trimmedLink })
-        .then((summary) => {
-          if (cancelled) return;
-          setValidation({ link: trimmedLink, summary, error: null });
-        })
-        .catch((error: unknown) => {
-          if (cancelled) return;
-          setValidation({
-            link: trimmedLink,
-            summary: null,
-            error: translateBackendError(t, error),
-          });
-        });
-    }, 300);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [isXray, trimmedLink, t]);
 
   // The link names its protocol, and the backend stores the proxy under it, so
   // the type shown follows an accepted link: a VMess link pasted under VLESS

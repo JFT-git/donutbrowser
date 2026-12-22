@@ -356,3 +356,48 @@ export function pickParsedProxy(
   }
   return null;
 }
+
+/**
+ * The name a share link carries, as other clients show it: after `#`, or in
+ * the `ps` field of a VMess link. Empty when it has none.
+ */
+export function shareLinkName(uri: string): string {
+  const link = uri.trim();
+  const hash = link.indexOf("#");
+  if (hash >= 0) {
+    const fragment = link.slice(hash + 1);
+    try {
+      return decodeURIComponent(fragment).trim();
+    } catch {
+      return fragment.trim();
+    }
+  }
+  if (!link.toLowerCase().startsWith("vmess://")) return "";
+  try {
+    const encoded = link
+      .slice("vmess://".length)
+      .replaceAll("-", "+")
+      .replaceAll("_", "/");
+    const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
+    const fields = JSON.parse(new TextDecoder().decode(bytes)) as {
+      ps?: unknown;
+    };
+    return typeof fields.ps === "string" ? fields.ps.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Whether a stored proxy is what people call a VPN: a share link, or a proxy
+ * client running on this computer.
+ */
+export function isTunnelProxy(settings: {
+  proxy_type: string;
+  host: string;
+}): boolean {
+  return (
+    isXrayProxyType(settings.proxy_type) ||
+    ["127.0.0.1", "localhost", "::1"].includes(settings.host.toLowerCase())
+  );
+}

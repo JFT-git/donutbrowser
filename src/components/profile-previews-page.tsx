@@ -1,4 +1,3 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LuArrowLeft, LuLayoutGrid } from "react-icons/lu";
@@ -9,7 +8,7 @@ import { FOCUS_RING } from "@/components/ui/focus-ring";
 import { type LiveViewSize, useLiveViews } from "@/hooks/use-live-views";
 import { showProfileWindow } from "@/lib/agent-console";
 import { translateBackendError } from "@/lib/backend-errors";
-import { PRICING_URL } from "@/lib/plan-labels";
+import { canRunInBulk } from "@/lib/entitlements";
 import { showErrorToast } from "@/lib/toast-utils";
 import { cn } from "@/lib/utils";
 import type { BrowserProfile } from "@/types";
@@ -39,16 +38,24 @@ export function ProfilePreviewsPage({
 }: {
   profiles: BrowserProfile[];
   runningProfileIds: ReadonlySet<string>;
-  /** Live previews come with browser automation (Pro and up). */
+  /** Wayfern windows are shown too: they come with browser automation. */
   unlocked: boolean;
 }) {
   const { t } = useTranslation();
   const running = useMemo(
     () =>
       profiles
-        .filter((profile) => runningProfileIds.has(profile.id))
+        .filter(
+          (profile) =>
+            runningProfileIds.has(profile.id) &&
+            canRunInBulk(profile, unlocked),
+        )
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [profiles, runningProfileIds],
+    [profiles, runningProfileIds, unlocked],
+  );
+  const wayfernSkipped = profiles.some(
+    (profile) =>
+      runningProfileIds.has(profile.id) && !canRunInBulk(profile, unlocked),
   );
   const [inUseId, setInUseId] = useState<string | null>(null);
   const inUse = running.find((profile) => profile.id === inUseId) ?? null;
@@ -59,7 +66,7 @@ export function ProfilePreviewsPage({
         : Object.fromEntries(running.map((profile) => [profile.id, TILE])),
     [inUse, running],
   );
-  const frames = useLiveViews(sizes, unlocked);
+  const frames = useLiveViews(sizes, true);
 
   const show = (profile: BrowserProfile) => {
     void showProfileWindow(profile.id).catch((error: unknown) => {
@@ -73,21 +80,12 @@ export function ProfilePreviewsPage({
       className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pt-4 pb-8"
     >
       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4">
-        {!unlocked ? (
-          <EntityEmptyState
-            entity="previews"
-            icon={LuLayoutGrid}
-            title={t("previews.locked")}
-          >
-            <Button
-              variant="soft"
-              size="sm"
-              onClick={() => void openUrl(PRICING_URL)}
-            >
-              {t("previews.seePlans")}
-            </Button>
-          </EntityEmptyState>
-        ) : inUse ? (
+        {wayfernSkipped && !inUse && (
+          <p className="text-xs text-muted-foreground">
+            {t("previews.wayfernSkipped")}
+          </p>
+        )}
+        {inUse ? (
           <>
             <div className="flex min-w-0 items-center gap-2">
               <Button

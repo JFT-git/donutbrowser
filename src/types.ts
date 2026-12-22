@@ -410,6 +410,10 @@ export interface ProfileStatus {
  */
 export interface TemplateSettings {
   name_prefix?: string | null;
+  /** The engine; absent in templates saved before the choice: Wayfern. */
+  browser?: string | null;
+  /** The build to run on; the newest installed one when absent or removed. */
+  browser_version?: string | null;
   proxy_id?: string | null;
   vpn_id?: string | null;
   /** Proxies to spread new profiles across, one each in turn. */

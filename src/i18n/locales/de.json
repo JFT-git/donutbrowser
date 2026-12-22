@@ -522,7 +522,6 @@
       "copyCookies": "Cookies kopieren",
       "runSelected": "Ausgewählte starten",
       "stopSelected": "Ausgewählte stoppen",
-      "proRequired": "Pro-Tarif für Massenstart/-stopp erforderlich",
       "distributeProxies": "Proxys verteilen",
       "runCount": "{{count}} starten",
       "stopCount": "{{count}} stoppen",
@@ -596,7 +595,8 @@
       "noProxiesAvailable": "Keine Proxys oder VPNs verfügbar. Fügen Sie einen hinzu, um den Datenverkehr dieses Profils darüber zu leiten.",
       "search": "Proxys oder VPNs suchen...",
       "notFound": "Keine Proxys oder VPNs gefunden.",
-      "searchWithCountries": "Proxys, VPNs oder Länder suchen..."
+      "searchWithCountries": "Proxys, VPNs oder Länder suchen...",
+      "addVpn": "VPN, VLESS oder lokalen Client hinzufügen"
     },
     "launchHook": {
       "label": "Start-Hook-URL",
@@ -1087,7 +1087,7 @@
       "remoteDescription": "Rufe den Remote-MCP-Endpunkt direkt auf oder füge ihn einem Client hinzu, der nicht in der Liste steht.",
       "response": "Antwort",
       "language": "Sprache",
-      "paid": "Erfordert einen kostenpflichtigen Plan",
+      "paid": "Wayfern-Profile brauchen den Tarif des Herstellers, Chromium-Profile nicht",
       "tokenIncluded": "Kopierter Code enthält dein vollständiges Token. Halte es geheim.",
       "credentialIncluded": "Kopierter Code enthält deine vollständigen Zugangsdaten. Halte sie geheim.",
       "languages": {
@@ -1600,7 +1600,6 @@
     "productSub": "Product Sub",
     "brand": "Marke",
     "brandVersion": "Markenversion",
-    "proFeature": "Dies ist eine Pro-Funktion",
     "generateFingerprint": "Fingerprint erzeugen",
     "regenerateFingerprint": "Fingerprint neu erzeugen",
     "regenerateConfirmTitle": "Diesen Fingerprint neu erzeugen?",
@@ -2077,9 +2076,9 @@
   "vpns": {
     "form": {
       "titleEdit": "VPN bearbeiten",
-      "titleCreate": "WireGuard-VPN erstellen",
+      "titleCreate": "VPN erstellen",
       "descEdit": "Ändern Sie den Namen und die WireGuard-Einstellungen Ihrer VPN-Konfiguration.",
-      "descCreate": "Geben Sie die Daten Ihrer WireGuard-Schnittstelle und Ihres Peers ein.",
+      "descCreate": "Ein WireGuard-Tunnel, ein Freigabelink oder ein Proxy-Client auf diesem Computer.",
       "name": "Name",
       "namePlaceholder": "z. B. WireGuard Zuhause",
       "privateKey": "Privater Schlüssel",
@@ -2110,7 +2109,23 @@
       "updated": "VPN erfolgreich aktualisiert",
       "created": "WireGuard-VPN erfolgreich erstellt",
       "updateFailed": "Das VPN konnte nicht aktualisiert werden: {{error}}",
-      "createFailed": "Das VPN konnte nicht erstellt werden: {{error}}"
+      "createFailed": "Das VPN konnte nicht erstellt werden: {{error}}",
+      "kind": "Verbindungstyp",
+      "kinds": {
+        "wireguard": "WireGuard",
+        "link": "VLESS und andere Links",
+        "local": "Lokaler Client"
+      },
+      "linkHint": "Füge einen Link mit vless://, vmess://, trojan:// oder hysteria2:// von deinem Anbieter oder aus einem anderen Client ein.",
+      "localFound": "Läuft auf diesem Computer",
+      "localSearch": "Erneut suchen",
+      "localSearching": "Laufende Clients werden gesucht…",
+      "localNone": "Kein laufender Client gefunden. Starte FlClash, Clash Verge, v2rayN, Hiddify oder einen anderen Client und suche erneut, oder gib unten seinen Port ein.",
+      "localNeedsAuth": "Passwort nötig",
+      "localSystemProxy": "Systemproxy",
+      "localHint": "Der Client muss laufen, solange das Profil geöffnet ist. Seine eigenen Regeln bestimmen, über welchen Server der Datenverkehr läuft.",
+      "localPortInvalid": "Gib einen Port von 1 bis 65535 ein.",
+      "connectionCreated": "Verbindung erstellt. Sie steht jetzt in Profilen zur Auswahl."
     },
     "import": {
       "title": "VPN-Konfiguration importieren",
@@ -2145,6 +2160,9 @@
       "deleteFailed": "Das VPN konnte nicht gelöscht werden",
       "deleteTitle": "VPN löschen",
       "deleteDescription": "Diese Aktion kann nicht rückgängig gemacht werden. Das VPN „{{name}}“ wird dauerhaft gelöscht."
+    },
+    "tunnels": {
+      "title": "Freigabelinks und lokale Clients"
     }
   },
   "importProfile": {
@@ -5344,7 +5362,7 @@
       },
       "vpns": {
         "title": "Noch keine VPNs",
-        "body": "Ein WireGuard-VPN leitet den Verkehr eines Profils durch einen verschlüsselten Tunnel."
+        "body": "WireGuard, VLESS und andere Freigabelinks oder ein Proxy-Client auf diesem Computer, etwa FlClash."
       },
       "groups": {
         "title": "Noch keine Gruppen",
@@ -5499,10 +5517,9 @@
     "showWindow": "Fenster zeigen",
     "liveWindowLabel": "Die Seite von {{name}}",
     "useHere": "Fenster von {{name}} hier verwenden",
-    "locked": "Die Live-Vorschau laufender Profile gehört zu Pro und höheren Tarifen.",
-    "seePlans": "Tarife ansehen",
     "empty": "Kein Profil läuft",
-    "emptyBody": "Starte ein Profil, um sein Fenster hier zu sehen."
+    "emptyBody": "Starte ein Profil, um sein Fenster hier zu sehen.",
+    "wayfernSkipped": "Wayfern-Fenster werden hier nicht angezeigt: Der Hersteller bietet das nur mit einem kostenpflichtigen Tarif an."
   },
   "whatsNew": {
     "updated": "Auf {{version}} aktualisiert",

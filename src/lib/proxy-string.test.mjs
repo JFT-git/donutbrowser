@@ -5,10 +5,12 @@ import {
   HOST_FIRST_FORMAT,
   isFirstHopEncrypted,
   isShareLinkEncrypted,
+  isTunnelProxy,
   isXrayProxyType,
   pickParsedProxy,
   proxyProtocolToken,
   resolveAmbiguousProxyLine,
+  shareLinkName,
   splitProxyFields,
   splitProxyScheme,
 } from "./proxy-string.ts";
@@ -415,4 +417,22 @@ test("the first-hop answer never disagrees with the canonical type", () => {
   assert.equal(answers.get("http"), false);
   assert.equal(answers.get("https"), false);
   assert.equal(answers.get("__proto__"), false);
+});
+
+test("a share link's own name is read from it", () => {
+  assert.equal(
+    shareLinkName(`${TLS_LINK}#%F0%9F%87%A9%F0%9F%87%AA%20Berlin`),
+    "🇩🇪 Berlin",
+  );
+  assert.equal(shareLinkName(`${TLS_LINK}#100%`), "100%");
+  assert.equal(shareLinkName(TLS_LINK), "");
+  assert.equal(shareLinkName(vmess({ ps: "Берлин", add: "a" })), "Берлин");
+  assert.equal(shareLinkName("vmess://not-base64!"), "");
+});
+
+test("share links and local clients are listed with the VPNs", () => {
+  assert.ok(isTunnelProxy({ proxy_type: "vless", host: "a.example.com" }));
+  assert.ok(isTunnelProxy({ proxy_type: "socks5", host: "127.0.0.1" }));
+  assert.ok(isTunnelProxy({ proxy_type: "http", host: "LOCALHOST" }));
+  assert.ok(!isTunnelProxy({ proxy_type: "socks5", host: "10.0.0.1" }));
 });

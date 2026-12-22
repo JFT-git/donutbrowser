@@ -522,7 +522,6 @@
       "copyCookies": "Copy cookies",
       "runSelected": "Run selected",
       "stopSelected": "Stop selected",
-      "proRequired": "Pro plan required for bulk run/stop",
       "distributeProxies": "Distribute proxies",
       "runCount": "Run {{count}}",
       "stopCount": "Stop {{count}}",
@@ -596,7 +595,8 @@
       "noProxiesAvailable": "No proxies or VPNs available. Add one to route this profile's traffic.",
       "search": "Search proxies or VPNs...",
       "notFound": "No proxies or VPNs found.",
-      "searchWithCountries": "Search proxies, VPNs, or countries..."
+      "searchWithCountries": "Search proxies, VPNs, or countries...",
+      "addVpn": "Add VPN, VLESS or local client"
     },
     "launchHook": {
       "label": "Launch hook URL",
@@ -1087,7 +1087,7 @@
       "remoteDescription": "Call the remote MCP endpoint directly, or add it to a client that is not in the list.",
       "response": "Response",
       "language": "Language",
-      "paid": "Needs a paid plan",
+      "paid": "Wayfern profiles need its vendor's plan; Chromium ones do not",
       "tokenIncluded": "Copied code includes your full token. Keep it private.",
       "credentialIncluded": "Copied code includes your full credential. Keep it private.",
       "languages": {
@@ -1600,7 +1600,6 @@
     "productSub": "Product Sub",
     "brand": "Brand",
     "brandVersion": "Brand Version",
-    "proFeature": "This is a Pro feature",
     "generateFingerprint": "Generate Fingerprint",
     "regenerateFingerprint": "Regenerate fingerprint",
     "regenerateConfirmTitle": "Regenerate this fingerprint?",
@@ -2077,9 +2076,9 @@
   "vpns": {
     "form": {
       "titleEdit": "Edit VPN",
-      "titleCreate": "Create WireGuard VPN",
+      "titleCreate": "Create VPN",
       "descEdit": "Change the name and the WireGuard settings of your VPN configuration.",
-      "descCreate": "Enter your WireGuard interface and peer details.",
+      "descCreate": "Use a WireGuard tunnel, a share link, or a proxy client running on this computer.",
       "name": "Name",
       "namePlaceholder": "e.g. Home WireGuard",
       "privateKey": "Private Key",
@@ -2110,7 +2109,23 @@
       "updated": "VPN updated successfully",
       "created": "WireGuard VPN created successfully",
       "updateFailed": "Could not update VPN: {{error}}",
-      "createFailed": "Could not create VPN: {{error}}"
+      "createFailed": "Could not create VPN: {{error}}",
+      "kind": "Connection type",
+      "kinds": {
+        "wireguard": "WireGuard",
+        "link": "VLESS & other links",
+        "local": "Local client"
+      },
+      "linkHint": "Paste a vless://, vmess://, trojan:// or hysteria2:// link from your provider or another client.",
+      "localFound": "Running on this computer",
+      "localSearch": "Search again",
+      "localSearching": "Looking for running clients…",
+      "localNone": "No running client found. Start FlClash, Clash Verge, v2rayN, Hiddify or another client and search again, or enter its port below.",
+      "localNeedsAuth": "needs a password",
+      "localSystemProxy": "System proxy",
+      "localHint": "The client has to be running while the profile is open. Its own rules decide which server the traffic goes through.",
+      "localPortInvalid": "Enter a port from 1 to 65535.",
+      "connectionCreated": "Connection created. It is now offered to profiles."
     },
     "import": {
       "title": "Import VPN Config",
@@ -2145,6 +2160,9 @@
       "deleteFailed": "Could not delete VPN",
       "deleteTitle": "Delete VPN",
       "deleteDescription": "This action cannot be undone. This will permanently delete the VPN \"{{name}}\"."
+    },
+    "tunnels": {
+      "title": "Share links and local clients"
     }
   },
   "importProfile": {
@@ -5344,7 +5362,7 @@
       },
       "vpns": {
         "title": "No VPNs yet",
-        "body": "A WireGuard VPN carries a profile's traffic through an encrypted tunnel."
+        "body": "WireGuard, VLESS and other share links, or a proxy client on this computer, such as FlClash."
       },
       "groups": {
         "title": "No groups yet",
@@ -5499,10 +5517,9 @@
     "showWindow": "Show window",
     "liveWindowLabel": "The page of {{name}}",
     "useHere": "Use the window of {{name}} here",
-    "locked": "Live previews of running profiles are part of Pro and higher plans.",
-    "seePlans": "See plans",
     "empty": "No profile is running",
-    "emptyBody": "Run a profile to see its window here."
+    "emptyBody": "Run a profile to see its window here.",
+    "wayfernSkipped": "Wayfern windows are not shown here: its vendor offers this with a paid plan only."
   },
   "whatsNew": {
     "updated": "Updated to {{version}}",

@@ -2,6 +2,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FOCUS_RING } from "@/components/ui/focus-ring";
+import { VENDOR_CLOUD_AVAILABLE } from "@/lib/brand";
 import { PRICING_URL } from "@/lib/plan-labels";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +18,11 @@ const BADGE_CLASS =
  * inside another control (a menu item, an option) it is only a label.
  */
 export function ProBadge({ className }: { className?: string }) {
+  // JFT Browser sells no plans, so there is nothing to mark.
+  return VENDOR_CLOUD_AVAILABLE ? <PlanBadge className={className} /> : null;
+}
+
+function PlanBadge({ className }: { className?: string }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLElement>(null);
   const [nested, setNested] = useState(false);

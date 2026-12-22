@@ -114,6 +114,7 @@ import { useInputModality } from "@/hooks/use-input-modality";
 import { useMotionAllowed } from "@/hooks/use-motion-allowed";
 import { confirmLeave, useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { translateBackendError } from "@/lib/backend-errors";
+import { VENDOR_CLOUD_AVAILABLE } from "@/lib/brand";
 import {
   getBrowserDisplayName,
   getProfileIcon,
@@ -948,9 +949,13 @@ function ProfileInfoContents({
       onClick: () => {
         handleAction(() => onConfigureWayfern?.(profile));
       },
-      // Viewing and editing fingerprints both require an active paid plan.
-      disabled: isDisabled || !crossOsUnlocked,
-      hidden: !isWayfern || !onConfigureWayfern,
+      disabled: isDisabled,
+      // Locked, the section has one use: clearing launch arguments that keep
+      // the profile from starting.
+      hidden:
+        !isWayfern ||
+        !onConfigureWayfern ||
+        (!crossOsUnlocked && !profile.wayfern_config?.launch_args?.length),
     },
     {
       id: "synchronizer",
@@ -959,8 +964,9 @@ function ProfileInfoContents({
       onClick: () => {
         handleAction(() => onLaunchWithSync?.(profile));
       },
-      disabled: isDisabled || isRunning || !crossOsUnlocked,
-      hidden: profile.browser !== "wayfern" || !onLaunchWithSync,
+      disabled: isDisabled || isRunning,
+      hidden:
+        profile.browser !== "wayfern" || !crossOsUnlocked || !onLaunchWithSync,
     },
     {
       id: "cookiesCopy",
@@ -2947,23 +2953,25 @@ function FingerprintSectionInline({
         />
       ) : (
         <>
-          <div className="flex flex-col items-center gap-3 rounded-lg bg-foreground/5 p-6 text-center">
-            <LuLock className="size-4 shrink-0 text-muted-foreground" />
-            <h3 className="text-sm font-medium text-foreground">
-              {t("profileInfo.fingerprint.lockedTitle")}
-            </h3>
-            <p className="max-w-[48ch] text-sm text-pretty text-muted-foreground">
-              {t("profileInfo.fingerprint.lockedDescription")}
-            </p>
-            {hasCustomValues && (
-              <p
-                data-slot="profile-fingerprint-overrides-kept"
-                className="max-w-[48ch] text-xs text-pretty text-muted-foreground"
-              >
-                {t("profileInfo.fingerprint.customValuesKept")}
+          {VENDOR_CLOUD_AVAILABLE && (
+            <div className="flex flex-col items-center gap-3 rounded-lg bg-foreground/5 p-6 text-center">
+              <LuLock className="size-4 shrink-0 text-muted-foreground" />
+              <h3 className="text-sm font-medium text-foreground">
+                {t("profileInfo.fingerprint.lockedTitle")}
+              </h3>
+              <p className="max-w-[48ch] text-sm text-pretty text-muted-foreground">
+                {t("profileInfo.fingerprint.lockedDescription")}
               </p>
-            )}
-          </div>
+              {hasCustomValues && (
+                <p
+                  data-slot="profile-fingerprint-overrides-kept"
+                  className="max-w-[48ch] text-xs text-pretty text-muted-foreground"
+                >
+                  {t("profileInfo.fingerprint.customValuesKept")}
+                </p>
+              )}
+            </div>
+          )}
           <LaunchArgumentsEditor
             config={wayfernConfig}
             onConfigChange={onWayfernChange}

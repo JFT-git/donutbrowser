@@ -522,7 +522,6 @@
       "copyCookies": "쿠키 복사",
       "runSelected": "선택 실행",
       "stopSelected": "선택 중지",
-      "proRequired": "대량 실행/중지하려면 Pro 플랜이 필요합니다",
       "distributeProxies": "프록시 배분",
       "runCount": "{{count}}개 실행",
       "stopCount": "{{count}}개 중지",
@@ -596,7 +595,8 @@
       "noProxiesAvailable": "사용할 수 있는 프록시 또는 VPN이 없습니다. 이 프로필의 트래픽을 라우팅하려면 추가하세요.",
       "search": "프록시 또는 VPN 검색...",
       "notFound": "프록시 또는 VPN을 찾을 수 없습니다.",
-      "searchWithCountries": "프록시, VPN 또는 국가 검색..."
+      "searchWithCountries": "프록시, VPN 또는 국가 검색...",
+      "addVpn": "VPN, VLESS 또는 로컬 클라이언트 추가"
     },
     "launchHook": {
       "label": "실행 후크 URL",
@@ -1087,7 +1087,7 @@
       "remoteDescription": "원격 MCP 엔드포인트를 직접 호출하거나 목록에 없는 클라이언트에 추가하세요.",
       "response": "응답",
       "language": "언어",
-      "paid": "유료 요금제가 필요합니다",
+      "paid": "Wayfern 프로필에는 공급업체 요금제가 필요하고 Chromium에는 필요하지 않습니다",
       "tokenIncluded": "복사한 코드에는 전체 토큰이 포함됩니다. 다른 사람과 공유하지 마세요.",
       "credentialIncluded": "복사한 코드에는 전체 자격 증명이 포함됩니다. 다른 사람과 공유하지 마세요.",
       "languages": {
@@ -1600,7 +1600,6 @@
     "productSub": "제품 보조",
     "brand": "브랜드",
     "brandVersion": "브랜드 버전",
-    "proFeature": "이것은 Pro 기능입니다",
     "generateFingerprint": "핑거프린트 생성",
     "regenerateFingerprint": "핑거프린트 재생성",
     "regenerateConfirmTitle": "이 핑거프린트를 재생성할까요?",
@@ -2077,9 +2076,9 @@
   "vpns": {
     "form": {
       "titleEdit": "VPN 편집",
-      "titleCreate": "WireGuard VPN 생성",
+      "titleCreate": "VPN 만들기",
       "descEdit": "VPN 구성의 이름과 WireGuard 설정을 변경합니다.",
-      "descCreate": "WireGuard 인터페이스 및 피어 세부 정보를 입력하세요.",
+      "descCreate": "WireGuard 터널, 공유 링크 또는 이 컴퓨터에서 실행 중인 프록시 클라이언트를 사용합니다.",
       "name": "이름",
       "namePlaceholder": "예: Home WireGuard",
       "privateKey": "개인 키",
@@ -2110,7 +2109,23 @@
       "updated": "VPN이 업데이트되었습니다",
       "created": "WireGuard VPN이 생성되었습니다",
       "updateFailed": "VPN 업데이트 실패: {{error}}",
-      "createFailed": "VPN 생성 실패: {{error}}"
+      "createFailed": "VPN 생성 실패: {{error}}",
+      "kind": "연결 유형",
+      "kinds": {
+        "wireguard": "WireGuard",
+        "link": "VLESS 및 기타 링크",
+        "local": "로컬 클라이언트"
+      },
+      "linkHint": "제공업체나 다른 클라이언트의 vless://, vmess://, trojan://, hysteria2:// 링크를 붙여넣으세요.",
+      "localFound": "이 컴퓨터에서 실행 중",
+      "localSearch": "다시 검색",
+      "localSearching": "실행 중인 클라이언트를 찾는 중…",
+      "localNone": "실행 중인 클라이언트가 없습니다. FlClash, Clash Verge, v2rayN, Hiddify 등을 실행한 뒤 다시 검색하거나 아래에 포트를 입력하세요.",
+      "localNeedsAuth": "비밀번호 필요",
+      "localSystemProxy": "시스템 프록시",
+      "localHint": "프로필이 열려 있는 동안 클라이언트가 실행 중이어야 합니다. 트래픽이 어느 서버를 거칠지는 클라이언트의 규칙이 정합니다.",
+      "localPortInvalid": "1~65535 사이의 포트를 입력하세요.",
+      "connectionCreated": "연결을 만들었습니다. 이제 프로필에서 선택할 수 있습니다."
     },
     "import": {
       "title": "VPN 구성 가져오기",
@@ -2145,6 +2160,9 @@
       "deleteFailed": "VPN 삭제 실패",
       "deleteTitle": "VPN 삭제",
       "deleteDescription": "이 작업은 취소할 수 없습니다. VPN \"{{name}}\"이(가) 영구적으로 삭제됩니다."
+    },
+    "tunnels": {
+      "title": "공유 링크 및 로컬 클라이언트"
     }
   },
   "importProfile": {
@@ -5344,7 +5362,7 @@
       },
       "vpns": {
         "title": "아직 VPN이 없습니다",
-        "body": "WireGuard VPN은 프로필의 트래픽을 암호화된 터널로 전달합니다."
+        "body": "WireGuard, VLESS 등 공유 링크 또는 FlClash 같은 이 컴퓨터의 프록시 클라이언트를 사용할 수 있습니다."
       },
       "groups": {
         "title": "아직 그룹이 없습니다",
@@ -5499,10 +5517,9 @@
     "showWindow": "창 표시",
     "liveWindowLabel": "{{name}}의 페이지",
     "useHere": "{{name}}의 창을 여기에서 사용",
-    "locked": "실행 중인 프로필의 실시간 미리보기는 Pro 이상 요금제에 포함됩니다.",
-    "seePlans": "요금제 보기",
     "empty": "실행 중인 프로필이 없습니다",
-    "emptyBody": "프로필을 실행하면 여기에 해당 창이 표시됩니다."
+    "emptyBody": "프로필을 실행하면 여기에 해당 창이 표시됩니다.",
+    "wayfernSkipped": "Wayfern 창은 여기에 표시되지 않습니다. 공급업체가 유료 요금제에서만 제공합니다."
   },
   "whatsNew": {
     "updated": "{{version}}(으)로 업데이트됨",

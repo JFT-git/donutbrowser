@@ -64,7 +64,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { ProBadge } from "@/components/ui/pro-badge";
 import {
   Select,
   SelectContent,
@@ -78,6 +77,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { VpnFormDialog } from "@/components/vpn-form-dialog";
 import { WayfernConfigForm } from "@/components/wayfern-config-form";
 import { useBrowserDownload } from "@/hooks/use-browser-download";
 import {
@@ -100,6 +100,7 @@ import { clearCreateDraft, useCreateDraft } from "@/lib/create-drafts";
 import { DNS_BLOCKLIST_LEVELS } from "@/lib/dns-blocklist-levels";
 import { linesFromText } from "@/lib/lines";
 import { MOTION_DURATION, MOTION_EASE_OUT, MOTION_SPRING } from "@/lib/motion";
+import { isTunnelProxy, proxyProtocolToken } from "@/lib/proxy-string";
 import { showErrorToast, showSuccessToast } from "@/lib/toast-utils";
 import { cn } from "@/lib/utils";
 import type {
@@ -107,6 +108,7 @@ import type {
   BrowserReleaseTypes,
   ProfileTemplate,
   ScreenSize,
+  StoredProxy,
   TemplateSettings,
   WayfernConfig,
   WayfernOS,
@@ -292,6 +294,7 @@ export function CreateProfileForm({
   const setDestinationGroupId = set.destinationGroupId;
   const [osPopoverOpen, setOsPopoverOpen] = useState(false);
   const [showProxyForm, setShowProxyForm] = useState(false);
+  const [showVpnForm, setShowVpnForm] = useState(false);
   const { dnsBlocklist, dnsServer, startPages, launchHook } = draft;
   const setDnsBlocklist = set.dnsBlocklist;
   const setDnsServer = set.dnsServer;
@@ -361,8 +364,8 @@ export function CreateProfileForm({
     return () => window.clearTimeout(timer);
   }, [allowance, loadAllowance]);
 
-  // -1 is a plan with no hourly limit.
-  const limited = allowance !== null && allowance.remaining >= 0;
+  // -1 is a plan with no hourly limit. Only Wayfern counts creations.
+  const limited = !isChromium && allowance !== null && allowance.remaining >= 0;
   const hourlyCapReached = limited && allowance.remaining === 0;
 
   // The wait in the limit notice counts down by the minute.
@@ -525,6 +528,8 @@ export function CreateProfileForm({
     return {
       ...base,
       name_prefix: profileName.trim() || null,
+      browser: engine,
+      browser_version: isChromium ? chromiumVersion : null,
       proxy_id: proxyId,
       vpn_id: isVpn ? (selectedProxyId?.slice(4) ?? null) : null,
       // A template that spreads its profiles over several proxies keeps
@@ -537,19 +542,15 @@ export function CreateProfileForm({
       start_urls: linesFromText(startPages),
       launch_hook: launchHook.trim() || null,
       ephemeral,
-      wayfern_config: wayfernConfig,
+      wayfern_config: isChromium ? null : wayfernConfig,
     };
   };
 
-  const chooseEngine = (next: BrowserEngineId) => {
-    set.engine(next);
-    // Templates carry a Wayfern fingerprint, and Chromium makes one profile
-    // at a time.
-    if (next === "chromium") {
-      setAppliedTemplate(null);
-      setCount(1);
-    }
-  };
+  /** A template follows the newest installed build instead of pinning one. */
+  const templateSettings = (): TemplateSettings => ({
+    ...formSettings(),
+    browser_version: null,
+  });
 
   const installChromium = async () => {
     setInstallingChromium(true);
@@ -565,8 +566,8 @@ export function CreateProfileForm({
   const applyTemplate = (template: ProfileTemplate | null) => {
     setAppliedTemplate(template);
     if (!template) return;
-    set.engine("wayfern");
     const settings = template.settings;
+    set.engine(settings.browser === "chromium" ? "chromium" : "wayfern");
     setSelectedProxyId(
       settings.vpn_id
         ? `vpn-${settings.vpn_id}`
@@ -599,11 +600,11 @@ export function CreateProfileForm({
         ? await invoke<ProfileTemplate>("update_profile_template", {
             templateId: existing.id,
             name,
-            settings: formSettings(),
+            settings: templateSettings(),
           })
         : await invoke<ProfileTemplate>("create_profile_template", {
             name,
-            settings: formSettings(),
+            settings: templateSettings(),
           });
       setAppliedTemplate(saved);
       showSuccessToast(t("templates.saved", { name: saved.name }));
@@ -660,7 +661,7 @@ export function CreateProfileForm({
       label: name,
       // Several profiles, or one from a template: one backend run for both.
       request:
-        !isChromium && (many || appliedTemplate)
+        many || appliedTemplate
           ? {
               kind: "batch",
               settings: formSettings(),
@@ -750,7 +751,7 @@ export function CreateProfileForm({
       }),
     });
   }
-  if (allowance !== null && allowance.remaining > 0) {
+  if (limited && allowance.remaining > 0) {
     countHint.push({
       text: t("templates.allowanceLeft", { count: allowance.remaining }),
       limit: maxCount < MAX_BULK_CREATE,
@@ -773,6 +774,44 @@ export function CreateProfileForm({
         transition: MOTION_SPRING.page,
       }
     : {};
+
+  const tunnelProxies = storedProxies.filter((proxy) =>
+    isTunnelProxy(proxy.proxy_settings),
+  );
+  const plainProxies = storedProxies.filter(
+    (proxy) => !tunnelProxies.includes(proxy),
+  );
+  const proxyItem = (proxy: StoredProxy, tunnel: boolean) => {
+    const protocol = proxyProtocolToken(proxy.proxy_settings.proxy_type);
+    return (
+      <CommandItem
+        key={proxy.id}
+        value={proxy.id}
+        keywords={tunnel ? [proxy.name, "VPN", protocol] : [proxy.name]}
+        onSelect={() => {
+          setSelectedProxyId(proxy.id);
+          setProxyPopoverOpen(false);
+        }}
+      >
+        <LuCheck
+          className={cn(
+            "size-4 shrink-0",
+            selectedProxyId === proxy.id ? "opacity-100" : "opacity-0",
+          )}
+          aria-hidden="true"
+        />
+        {tunnel && (
+          <Badge
+            variant="soft"
+            className="px-1 py-0 text-[11px] leading-tight uppercase"
+          >
+            {protocol}
+          </Badge>
+        )}
+        <span className="truncate">{proxy.name}</span>
+      </CommandItem>
+    );
+  };
 
   const createButton = (
     <Button
@@ -837,86 +876,93 @@ export function CreateProfileForm({
           </label>
           {!isChromium && (
             <>
-              <span id={osLabelId} className="sr-only">
-                {t("fingerprint.osLabel")}
-              </span>
-              <Popover open={osPopoverOpen} onOpenChange={setOsPopoverOpen}>
-                <PopoverTrigger asChild>
-                  <button
-                    id="profile-os"
-                    type="button"
-                    role="combobox"
-                    aria-expanded={osPopoverOpen}
-                    aria-controls={osListboxId}
-                    aria-labelledby={`${osLabelId} ${osValueId}`}
-                    className={cn(optionPill(crossOs), "shrink-0")}
-                  >
-                    <PillIcon on={crossOs} animate={animateEntry}>
-                      <SelectedOsIcon />
-                    </PillIcon>
-                    <PillLabel
-                      id={osValueId}
-                      label={getOSDisplayName(selectedOs)}
-                      animate={animateEntry}
-                    />
-                    <LuChevronDown
-                      className={cn(
-                        "-mr-0.5 opacity-60 transition-transform duration-200 motion-reduce:transition-none",
-                        osPopoverOpen && "rotate-180",
-                      )}
-                      aria-hidden="true"
-                    />
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent className="w-52 p-0" align="end" sideOffset={6}>
-                  <Command>
-                    <CommandList id={osListboxId}>
-                      <CommandGroup>
-                        {OS_OPTIONS.map((os) => {
-                          const locked = os !== hostOs && !crossOsUnlocked;
-                          const Icon = getOSIcon(os);
-                          return (
-                            <CommandItem
-                              key={os}
-                              value={os}
-                              disabled={locked}
-                              onSelect={() => {
-                                setWayfernConfig((previous) => ({
-                                  ...previous,
-                                  os,
-                                  screen:
-                                    previous.os === os
-                                      ? previous.screen
-                                      : undefined,
-                                }));
-                                setOsPopoverOpen(false);
-                              }}
-                            >
-                              <LuCheck
-                                className={cn(
-                                  "size-4 shrink-0",
-                                  selectedOs === os
-                                    ? "opacity-100"
-                                    : "opacity-0",
-                                )}
-                                aria-hidden="true"
-                              />
-                              <Icon
-                                className="size-3.5 shrink-0"
-                                aria-hidden="true"
-                              />
-                              <span className="truncate">
-                                {getOSDisplayName(os)}
-                              </span>
-                              {locked && <ProBadge className="ml-auto" />}
-                            </CommandItem>
-                          );
-                        })}
-                      </CommandGroup>
-                    </CommandList>
-                  </Command>
-                </PopoverContent>
-              </Popover>
+              {(crossOsUnlocked || crossOs) && (
+                <>
+                  <span id={osLabelId} className="sr-only">
+                    {t("fingerprint.osLabel")}
+                  </span>
+                  <Popover open={osPopoverOpen} onOpenChange={setOsPopoverOpen}>
+                    <PopoverTrigger asChild>
+                      <button
+                        id="profile-os"
+                        type="button"
+                        role="combobox"
+                        aria-expanded={osPopoverOpen}
+                        aria-controls={osListboxId}
+                        aria-labelledby={`${osLabelId} ${osValueId}`}
+                        className={cn(optionPill(crossOs), "shrink-0")}
+                      >
+                        <PillIcon on={crossOs} animate={animateEntry}>
+                          <SelectedOsIcon />
+                        </PillIcon>
+                        <PillLabel
+                          id={osValueId}
+                          label={getOSDisplayName(selectedOs)}
+                          animate={animateEntry}
+                        />
+                        <LuChevronDown
+                          className={cn(
+                            "-mr-0.5 opacity-60 transition-transform duration-200 motion-reduce:transition-none",
+                            osPopoverOpen && "rotate-180",
+                          )}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      className="w-52 p-0"
+                      align="end"
+                      sideOffset={6}
+                    >
+                      <Command>
+                        <CommandList id={osListboxId}>
+                          <CommandGroup>
+                            {OS_OPTIONS.filter(
+                              (os) => crossOsUnlocked || os === hostOs,
+                            ).map((os) => {
+                              const Icon = getOSIcon(os);
+                              return (
+                                <CommandItem
+                                  key={os}
+                                  value={os}
+                                  onSelect={() => {
+                                    setWayfernConfig((previous) => ({
+                                      ...previous,
+                                      os,
+                                      screen:
+                                        previous.os === os
+                                          ? previous.screen
+                                          : undefined,
+                                    }));
+                                    setOsPopoverOpen(false);
+                                  }}
+                                >
+                                  <LuCheck
+                                    className={cn(
+                                      "size-4 shrink-0",
+                                      selectedOs === os
+                                        ? "opacity-100"
+                                        : "opacity-0",
+                                    )}
+                                    aria-hidden="true"
+                                  />
+                                  <Icon
+                                    className="size-3.5 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span className="truncate">
+                                    {getOSDisplayName(os)}
+                                  </span>
+                                </CommandItem>
+                              );
+                            })}
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
+                </>
+              )}
               {creatableVersion && SCREEN_CHOICE_OS.includes(selectedOs) && (
                 <ScreenPicker
                   version={creatableVersion}
@@ -937,7 +983,7 @@ export function CreateProfileForm({
           <SegmentedControl
             label={t("createProfile.engine.label")}
             value={engine}
-            onValueChange={chooseEngine}
+            onValueChange={set.engine}
             options={ENGINES.map((id) => ({
               value: id,
               label: getBrowserDisplayName(id),
@@ -1014,30 +1060,9 @@ export function CreateProfileForm({
                       />
                       {t("common.labels.none")}
                     </CommandItem>
-                    {storedProxies.map((proxy) => (
-                      <CommandItem
-                        key={proxy.id}
-                        value={proxy.id}
-                        keywords={[proxy.name]}
-                        onSelect={() => {
-                          setSelectedProxyId(proxy.id);
-                          setProxyPopoverOpen(false);
-                        }}
-                      >
-                        <LuCheck
-                          className={cn(
-                            "size-4 shrink-0",
-                            selectedProxyId === proxy.id
-                              ? "opacity-100"
-                              : "opacity-0",
-                          )}
-                          aria-hidden="true"
-                        />
-                        <span className="truncate">{proxy.name}</span>
-                      </CommandItem>
-                    ))}
+                    {plainProxies.map((proxy) => proxyItem(proxy, false))}
                   </CommandGroup>
-                  {vpnConfigs.length > 0 && (
+                  {(vpnConfigs.length > 0 || tunnelProxies.length > 0) && (
                     <CommandGroup heading={t("proxies.management.tabVpns")}>
                       {vpnConfigs.map((vpn) => (
                         <CommandItem
@@ -1067,6 +1092,7 @@ export function CreateProfileForm({
                           <span className="truncate">{vpn.name}</span>
                         </CommandItem>
                       ))}
+                      {tunnelProxies.map((proxy) => proxyItem(proxy, true))}
                     </CommandGroup>
                   )}
                   <CommandSeparator
@@ -1084,6 +1110,17 @@ export function CreateProfileForm({
                     >
                       <LuPlus className="size-4 shrink-0" aria-hidden="true" />
                       {t("createProfile.proxy.addProxy")}
+                    </CommandItem>
+                    <CommandItem
+                      value="__add_vpn__"
+                      forceMount
+                      onSelect={() => {
+                        setProxyPopoverOpen(false);
+                        setShowVpnForm(true);
+                      }}
+                    >
+                      <LuPlus className="size-4 shrink-0" aria-hidden="true" />
+                      {t("createProfile.proxy.addVpn")}
                     </CommandItem>
                   </CommandGroup>
                 </CommandList>
@@ -1632,20 +1669,22 @@ export function CreateProfileForm({
           <Button variant="subtle" onClick={onCancel}>
             {t("common.buttons.cancel")}
           </Button>
-          {!isChromium && (
-            <CountStepper
-              value={count}
-              max={maxCount}
-              onChange={changeCount}
-              hint={countHint}
-            />
-          )}
+          <CountStepper
+            value={count}
+            max={maxCount}
+            onChange={changeCount}
+            hint={countHint}
+          />
           {createButton}
         </div>
       </DialogFooter>
       <ProxyFormDialog
         isOpen={showProxyForm}
         onClose={() => setShowProxyForm(false)}
+      />
+      <VpnFormDialog
+        isOpen={showVpnForm}
+        onClose={() => setShowVpnForm(false)}
       />
     </>
   );

@@ -523,7 +523,6 @@
       "copyCookies": "Copier les cookies",
       "runSelected": "Lancer la sélection",
       "stopSelected": "Arrêter la sélection",
-      "proRequired": "Plan Pro requis pour le lancement/arrêt groupé",
       "distributeProxies": "Répartir les proxys",
       "runCount": "Lancer {{count}}",
       "stopCount": "Arrêter {{count}}",
@@ -597,7 +596,8 @@
       "noProxiesAvailable": "Aucun proxy ou VPN disponible. Ajoutez-en un pour router le trafic de ce profil.",
       "search": "Rechercher proxies ou VPN...",
       "notFound": "Aucun proxy ou VPN trouvé.",
-      "searchWithCountries": "Rechercher des proxies, VPN ou pays..."
+      "searchWithCountries": "Rechercher des proxies, VPN ou pays...",
+      "addVpn": "Ajouter un VPN, VLESS ou un client local"
     },
     "launchHook": {
       "label": "URL du hook de lancement",
@@ -1096,7 +1096,7 @@
       "remoteDescription": "Appelez directement le point de terminaison MCP distant, ou ajoutez-le à un client absent de la liste.",
       "response": "Réponse",
       "language": "Langage",
-      "paid": "Nécessite une offre payante",
+      "paid": "Les profils Wayfern nécessitent le forfait de son éditeur, pas ceux de Chromium",
       "tokenIncluded": "Le code copié contient votre jeton complet. Gardez-le privé.",
       "credentialIncluded": "Le code copié contient votre identifiant complet. Gardez-le privé.",
       "languages": {
@@ -1611,7 +1611,6 @@
     "productSub": "Produit Sub",
     "brand": "Marque",
     "brandVersion": "Version de la marque",
-    "proFeature": "Ceci est une fonctionnalité Pro",
     "generateFingerprint": "Générer l'empreinte",
     "regenerateFingerprint": "Régénérer l'empreinte",
     "regenerateConfirmTitle": "Régénérer cette empreinte ?",
@@ -2092,9 +2091,9 @@
   "vpns": {
     "form": {
       "titleEdit": "Modifier le VPN",
-      "titleCreate": "Créer un VPN WireGuard",
+      "titleCreate": "Créer un VPN",
       "descEdit": "Modifiez le nom et les paramètres WireGuard de votre configuration VPN.",
-      "descCreate": "Saisissez les détails de l'interface et du pair WireGuard.",
+      "descCreate": "Un tunnel WireGuard, un lien de connexion ou un client proxy sur cet ordinateur.",
       "name": "Nom",
       "namePlaceholder": "ex. WireGuard Maison",
       "privateKey": "Clé Privée",
@@ -2125,7 +2124,23 @@
       "updated": "VPN mis à jour avec succès",
       "created": "VPN WireGuard créé avec succès",
       "updateFailed": "Échec de la mise à jour du VPN : {{error}}",
-      "createFailed": "Échec de la création du VPN : {{error}}"
+      "createFailed": "Échec de la création du VPN : {{error}}",
+      "kind": "Type de connexion",
+      "kinds": {
+        "wireguard": "WireGuard",
+        "link": "VLESS et autres liens",
+        "local": "Client local"
+      },
+      "linkHint": "Collez un lien vless://, vmess://, trojan:// ou hysteria2:// de votre fournisseur ou d'un autre client.",
+      "localFound": "En cours d'exécution sur cet ordinateur",
+      "localSearch": "Rechercher à nouveau",
+      "localSearching": "Recherche des clients en cours d'exécution…",
+      "localNone": "Aucun client en cours d'exécution. Lancez FlClash, Clash Verge, v2rayN, Hiddify ou un autre client et relancez la recherche, ou saisissez son port ci-dessous.",
+      "localNeedsAuth": "mot de passe requis",
+      "localSystemProxy": "Proxy système",
+      "localHint": "Le client doit rester lancé tant que le profil est ouvert. Ses propres règles décident du serveur emprunté par le trafic.",
+      "localPortInvalid": "Saisissez un port compris entre 1 et 65535.",
+      "connectionCreated": "Connexion créée. Elle est désormais proposée aux profils."
     },
     "import": {
       "title": "Importer la Configuration VPN",
@@ -2161,6 +2176,9 @@
       "deleteFailed": "Échec de la suppression du VPN",
       "deleteTitle": "Supprimer le VPN",
       "deleteDescription": "Cette action est irréversible. Le VPN « {{name}} » sera supprimé définitivement."
+    },
+    "tunnels": {
+      "title": "Liens de connexion et clients locaux"
     }
   },
   "importProfile": {
@@ -5400,7 +5418,7 @@
       },
       "vpns": {
         "title": "Aucun VPN pour l'instant",
-        "body": "Un VPN WireGuard fait passer le trafic d'un profil par un tunnel chiffré."
+        "body": "WireGuard, VLESS et autres liens de connexion, ou un client proxy sur cet ordinateur, comme FlClash."
       },
       "groups": {
         "title": "Aucun groupe pour l'instant",
@@ -5555,10 +5573,9 @@
     "showWindow": "Afficher la fenêtre",
     "liveWindowLabel": "La page de {{name}}",
     "useHere": "Utiliser ici la fenêtre de {{name}}",
-    "locked": "Les aperçus en direct des profils lancés font partie de Pro et des forfaits supérieurs.",
-    "seePlans": "Voir les forfaits",
     "empty": "Aucun profil n'est lancé",
-    "emptyBody": "Lancez un profil pour voir sa fenêtre ici."
+    "emptyBody": "Lancez un profil pour voir sa fenêtre ici.",
+    "wayfernSkipped": "Les fenêtres Wayfern ne sont pas affichées ici : son éditeur ne le propose qu'avec un forfait payant."
   },
   "whatsNew": {
     "updated": "Mis à jour vers {{version}}",

@@ -522,7 +522,6 @@
       "copyCookies": "Sao chép cookie",
       "runSelected": "Chạy mục đã chọn",
       "stopSelected": "Dừng mục đã chọn",
-      "proRequired": "Cần gói Pro để chạy/dừng hàng loạt",
       "distributeProxies": "Phân bổ proxy",
       "runCount": "Chạy {{count}}",
       "stopCount": "Dừng {{count}}",
@@ -596,7 +595,8 @@
       "noProxiesAvailable": "Chưa có proxy hoặc VPN nào. Hãy thêm một proxy để định tuyến lưu lượng của hồ sơ này.",
       "search": "Tìm kiếm proxy hoặc VPN...",
       "notFound": "Không tìm thấy proxy hoặc VPN.",
-      "searchWithCountries": "Tìm kiếm proxy, VPN hoặc quốc gia..."
+      "searchWithCountries": "Tìm kiếm proxy, VPN hoặc quốc gia...",
+      "addVpn": "Thêm VPN, VLESS hoặc ứng dụng cục bộ"
     },
     "launchHook": {
       "label": "URL Hook khởi chạy",
@@ -1087,7 +1087,7 @@
       "remoteDescription": "Gọi trực tiếp endpoint MCP từ xa, hoặc thêm nó vào một client không có trong danh sách.",
       "response": "Phản hồi",
       "language": "Ngôn ngữ",
-      "paid": "Cần gói trả phí",
+      "paid": "Hồ sơ Wayfern cần gói của nhà cung cấp; hồ sơ Chromium thì không",
       "tokenIncluded": "Mã đã sao chép chứa toàn bộ token của bạn. Hãy giữ bí mật.",
       "credentialIncluded": "Mã đã sao chép chứa toàn bộ thông tin xác thực của bạn. Hãy giữ bí mật.",
       "languages": {
@@ -1600,7 +1600,6 @@
     "productSub": "Phụ phẩm",
     "brand": "Thương hiệu",
     "brandVersion": "Phiên bản thương hiệu",
-    "proFeature": "Đây là tính năng Pro",
     "generateFingerprint": "Tạo vân tay",
     "regenerateFingerprint": "Tạo lại vân tay",
     "regenerateConfirmTitle": "Tạo lại vân tay này?",
@@ -2077,9 +2076,9 @@
   "vpns": {
     "form": {
       "titleEdit": "Chỉnh sửa VPN",
-      "titleCreate": "Tạo VPN WireGuard",
+      "titleCreate": "Tạo VPN",
       "descEdit": "Thay đổi tên và các thiết lập WireGuard của cấu hình VPN.",
-      "descCreate": "Nhập thông tin giao diện và peer WireGuard của bạn.",
+      "descCreate": "Dùng đường hầm WireGuard, liên kết chia sẻ hoặc ứng dụng proxy đang chạy trên máy tính này.",
       "name": "Tên",
       "namePlaceholder": "ví dụ: WireGuard nhà",
       "privateKey": "Khóa riêng tư",
@@ -2110,7 +2109,23 @@
       "updated": "Cập nhật VPN thành công",
       "created": "Tạo VPN WireGuard thành công",
       "updateFailed": "Cập nhật VPN thất bại: {{error}}",
-      "createFailed": "Tạo VPN thất bại: {{error}}"
+      "createFailed": "Tạo VPN thất bại: {{error}}",
+      "kind": "Loại kết nối",
+      "kinds": {
+        "wireguard": "WireGuard",
+        "link": "VLESS và liên kết khác",
+        "local": "Ứng dụng cục bộ"
+      },
+      "linkHint": "Dán liên kết vless://, vmess://, trojan:// hoặc hysteria2:// từ nhà cung cấp hoặc ứng dụng khác.",
+      "localFound": "Đang chạy trên máy tính này",
+      "localSearch": "Tìm lại",
+      "localSearching": "Đang tìm ứng dụng đang chạy…",
+      "localNone": "Không tìm thấy ứng dụng nào đang chạy. Hãy mở FlClash, Clash Verge, v2rayN, Hiddify hoặc ứng dụng khác rồi tìm lại, hoặc nhập cổng của nó bên dưới.",
+      "localNeedsAuth": "cần mật khẩu",
+      "localSystemProxy": "Proxy hệ thống",
+      "localHint": "Ứng dụng phải đang chạy trong khi hồ sơ mở. Quy tắc của chính ứng dụng quyết định lưu lượng đi qua máy chủ nào.",
+      "localPortInvalid": "Nhập cổng từ 1 đến 65535.",
+      "connectionCreated": "Đã tạo kết nối. Giờ có thể chọn nó trong hồ sơ."
     },
     "import": {
       "title": "Nhập cấu hình VPN",
@@ -2145,6 +2160,9 @@
       "deleteFailed": "Xóa VPN thất bại",
       "deleteTitle": "Xóa VPN",
       "deleteDescription": "Hành động này không thể hoàn tác. VPN \"{{name}}\" sẽ bị xóa vĩnh viễn."
+    },
+    "tunnels": {
+      "title": "Liên kết chia sẻ và ứng dụng cục bộ"
     }
   },
   "importProfile": {
@@ -5344,7 +5362,7 @@
       },
       "vpns": {
         "title": "Chưa có VPN",
-        "body": "VPN WireGuard đưa lưu lượng của hồ sơ qua một đường hầm mã hóa."
+        "body": "WireGuard, VLESS và các liên kết chia sẻ khác, hoặc ứng dụng proxy trên máy tính này như FlClash."
       },
       "groups": {
         "title": "Chưa có nhóm",
@@ -5499,10 +5517,9 @@
     "showWindow": "Hiện cửa sổ",
     "liveWindowLabel": "Trang của {{name}}",
     "useHere": "Dùng cửa sổ của {{name}} tại đây",
-    "locked": "Xem trước trực tiếp các profile đang chạy có trong gói Pro trở lên.",
-    "seePlans": "Xem các gói",
     "empty": "Không có profile nào đang chạy",
-    "emptyBody": "Chạy một hồ sơ để xem cửa sổ của nó tại đây."
+    "emptyBody": "Chạy một hồ sơ để xem cửa sổ của nó tại đây.",
+    "wayfernSkipped": "Cửa sổ Wayfern không hiển thị ở đây: nhà cung cấp chỉ cho phép với gói trả phí."
   },
   "whatsNew": {
     "updated": "Đã cập nhật lên {{version}}",

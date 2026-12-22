@@ -522,7 +522,6 @@
       "copyCookies": "复制 Cookie",
       "runSelected": "运行所选",
       "stopSelected": "停止所选",
-      "proRequired": "批量运行/停止需要 Pro 套餐",
       "distributeProxies": "分配代理",
       "runCount": "运行 {{count}} 个",
       "stopCount": "停止 {{count}} 个",
@@ -596,7 +595,8 @@
       "noProxiesAvailable": "没有可用的代理或VPN。添加一个来路由此配置文件的流量。",
       "search": "搜索代理或 VPN...",
       "notFound": "未找到代理或 VPN。",
-      "searchWithCountries": "搜索代理、VPN 或国家/地区..."
+      "searchWithCountries": "搜索代理、VPN 或国家/地区...",
+      "addVpn": "添加 VPN、VLESS 或本地客户端"
     },
     "launchHook": {
       "label": "启动钩子 URL",
@@ -1087,7 +1087,7 @@
       "remoteDescription": "直接调用远程 MCP 端点，或将其添加到列表中没有的客户端。",
       "response": "响应",
       "language": "语言",
-      "paid": "需要付费套餐",
+      "paid": "Wayfern 配置文件需要其厂商的套餐，Chromium 不需要",
       "tokenIncluded": "复制的代码包含你的完整令牌。妥善保管。",
       "credentialIncluded": "复制的代码包含你的完整凭据。妥善保管。",
       "languages": {
@@ -1600,7 +1600,6 @@
     "productSub": "产品子版本",
     "brand": "品牌",
     "brandVersion": "品牌版本",
-    "proFeature": "这是 Pro 功能",
     "generateFingerprint": "生成指纹",
     "regenerateFingerprint": "重新生成指纹",
     "regenerateConfirmTitle": "要重新生成此指纹吗？",
@@ -2077,9 +2076,9 @@
   "vpns": {
     "form": {
       "titleEdit": "编辑 VPN",
-      "titleCreate": "创建 WireGuard VPN",
+      "titleCreate": "创建 VPN",
       "descEdit": "更改 VPN 配置的名称和 WireGuard 设置。",
-      "descCreate": "输入 WireGuard 接口和对等节点的详细信息。",
+      "descCreate": "使用 WireGuard 隧道、分享链接，或本机正在运行的代理客户端。",
       "name": "名称",
       "namePlaceholder": "例如：家庭 WireGuard",
       "privateKey": "私钥",
@@ -2110,7 +2109,23 @@
       "updated": "VPN 更新成功",
       "created": "WireGuard VPN 创建成功",
       "updateFailed": "更新 VPN 失败：{{error}}",
-      "createFailed": "创建 VPN 失败：{{error}}"
+      "createFailed": "创建 VPN 失败：{{error}}",
+      "kind": "连接类型",
+      "kinds": {
+        "wireguard": "WireGuard",
+        "link": "VLESS 等链接",
+        "local": "本地客户端"
+      },
+      "linkHint": "粘贴服务商或其他客户端提供的 vless://、vmess://、trojan:// 或 hysteria2:// 链接。",
+      "localFound": "本机正在运行",
+      "localSearch": "重新搜索",
+      "localSearching": "正在查找运行中的客户端…",
+      "localNone": "未找到运行中的客户端。请启动 FlClash、Clash Verge、v2rayN、Hiddify 或其他客户端后重新搜索，或在下方输入其端口。",
+      "localNeedsAuth": "需要密码",
+      "localSystemProxy": "系统代理",
+      "localHint": "配置文件打开期间客户端必须保持运行。流量经过哪个服务器由客户端自身的规则决定。",
+      "localPortInvalid": "请输入 1 到 65535 之间的端口。",
+      "connectionCreated": "连接已创建，现在可以在配置文件中选择。"
     },
     "import": {
       "title": "导入 VPN 配置",
@@ -2145,6 +2160,9 @@
       "deleteFailed": "删除 VPN 失败",
       "deleteTitle": "删除 VPN",
       "deleteDescription": "此操作无法撤消。VPN「{{name}}」将被永久删除。"
+    },
+    "tunnels": {
+      "title": "分享链接和本地客户端"
     }
   },
   "importProfile": {
@@ -5344,7 +5362,7 @@
       },
       "vpns": {
         "title": "还没有 VPN",
-        "body": "WireGuard VPN 通过加密隧道传送配置文件的流量。"
+        "body": "可使用 WireGuard、VLESS 等分享链接，或本机的代理客户端（如 FlClash）。"
       },
       "groups": {
         "title": "还没有分组",
@@ -5499,10 +5517,9 @@
     "showWindow": "显示窗口",
     "liveWindowLabel": "{{name}} 的页面",
     "useHere": "在这里使用 {{name}} 的窗口",
-    "locked": "运行中配置文件的实时预览包含在 Pro 及更高套餐中。",
-    "seePlans": "查看套餐",
     "empty": "没有正在运行的配置文件",
-    "emptyBody": "运行一个配置文件即可在此处看到它的窗口。"
+    "emptyBody": "运行一个配置文件即可在此处看到它的窗口。",
+    "wayfernSkipped": "此处不显示 Wayfern 窗口：其厂商仅在付费套餐中提供该功能。"
   },
   "whatsNew": {
     "updated": "已更新到 {{version}}",
