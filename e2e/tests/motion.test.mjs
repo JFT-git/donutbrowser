@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import Color from "color";
 import en from "../../src/i18n/locales/en.json" with { type: "json" };
+import { PRODUCT_NAME, VENDOR_CLOUD_AVAILABLE } from "../../src/lib/brand.ts";
 import { withApp } from "../lib/app.mjs";
 import {
   extensionZipBase64,
@@ -167,7 +168,7 @@ test("the welcome shows its recording whole on a tall window and drops it on a s
       await app.waitForText(en.welcome.license.title);
       await assertContained(app, '[role="dialog"]');
     },
-    { onboardingCompleted: false },
+    { onboardingCompleted: false, settings: { language: "en" } },
   );
 });
 
@@ -1520,7 +1521,11 @@ test("profile notes save through the inspector and real launch failures retain a
   });
 });
 
-test("schedule displays every timezone and slot, and skipped run details work by keyboard", async () => {
+test("schedule displays every timezone and slot, and skipped run details work by keyboard", {
+  skip: VENDOR_CLOUD_AVAILABLE
+    ? false
+    : "the vendor\'s Cookie Bot; JFT Browser has its own session tests",
+}, async () => {
   await withApp("motion-schedule-feedback", async (app) => {
     await resize(app, 1200, 800);
     const profile = await createProfile(app, "Two daily slots");
@@ -1662,7 +1667,11 @@ test("schedule displays every timezone and slot, and skipped run details work by
   });
 });
 
-test("a new enrolment starts at a random time that the dice can change", async () => {
+test("a new enrolment starts at a random time that the dice can change", {
+  skip: VENDOR_CLOUD_AVAILABLE
+    ? false
+    : "the vendor\'s Cookie Bot; JFT Browser has its own session tests",
+}, async () => {
   await withApp("motion-cookie-bot-random-time", async (app) => {
     await resize(app, 1200, 800);
     const created = await createProfile(app, "Fresh enrolment");
@@ -2086,7 +2095,7 @@ test("About shows diagnostics and hides a donut lab that takes bites inside the 
       },
       { description: "copied details" },
     );
-    assert.ok(details.startsWith(`Donut Browser ${system.app_version}\n`));
+    assert.ok(details.startsWith(`${PRODUCT_NAME} ${system.app_version}\n`));
     assert.ok(details.includes(`System: ${system.os} ${system.arch}`));
     assert.ok(details.includes("Wayfern: "));
     assert.doesNotMatch(details, /@|\/Users\/|\/home\/|\\Users\\/);

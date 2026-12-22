@@ -255,6 +255,14 @@ test("profile, group, proxy, tag, metadata, clone, and bulk-delete lifecycle", a
         );
       }
 
+      // What runs on this machine is not the test's to choose, only that each
+      // find can be stored as it is.
+      for (const found of await app.invoke("detect_local_proxies")) {
+        assert.equal(found.host, "127.0.0.1");
+        assert.ok(["socks5", "http"].includes(found.proxy_type));
+        assert.ok(found.port > 0 && found.port <= 65535);
+      }
+
       const exported = JSON.parse(
         await app.invoke("export_proxies", { format: "json" }),
       );

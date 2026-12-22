@@ -137,6 +137,7 @@ export const commandCoverage = {
       "delete_stored_proxy",
       "check_proxy_validity",
       "validate_vless_uri",
+      "local_proxies::detect_local_proxies",
       "get_cached_proxy_check",
       "get_proxy_check_history",
       "export_proxies",

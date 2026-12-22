@@ -13,6 +13,7 @@ import {
   oneLine,
   REMOTE_MCP_EXAMPLES,
 } from "../../src/lib/api-examples.ts";
+import { PRODUCT_NAME, VENDOR_CLOUD_AVAILABLE } from "../../src/lib/brand.ts";
 import { REMOTE_MCP_URL } from "../../src/lib/mcp.ts";
 import { getDerivedThemeColors, THEMES } from "../../src/lib/themes.ts";
 import { appFromEnvironment, withApp } from "../lib/app.mjs";
@@ -99,12 +100,23 @@ async function tableShiftClick(app, selector) {
   );
 }
 
+/** For screens of the upstream vendor's cloud, which JFT Browser never shows. */
+const VENDOR_CLOUD_ONLY = {
+  skip: VENDOR_CLOUD_AVAILABLE
+    ? false
+    : "a screen of the vendor's cloud, off in JFT Browser",
+};
+
 async function openProfileCreation(app) {
   await app.clickSelector('[data-slot="new-button"]');
   await app.waitFor(
     () =>
       app.execute(`return Boolean(document.querySelector('#profile-name'));`),
     { description: "profile name field" },
+  );
+  // The form starts on Chromium; the suite seeds a Wayfern build.
+  await app.clickSelector(
+    '[data-slot="profile-engine"] [data-value="wayfern"]',
   );
 }
 
@@ -269,49 +281,25 @@ test("profile creation stays compact and saves basic, protected, and ephemeral p
         { description: "More options closes" },
       );
       await app.capture("profile-create-compact-wide");
-      // The device's operating system is chosen on the dialog itself. Without
-      // Pro, only this computer's system can be picked.
-      const hostOs =
-        { darwin: "macOS", win32: "Windows" }[process.platform] ?? "Linux";
-      assert.equal(
-        await app.execute(
-          `return document.querySelector('#profile-os').textContent.trim();`,
-        ),
-        hostOs,
-      );
-      await app.clickSelector("#profile-os");
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[cmdk-item]').length;`,
-          ),
-        { description: "operating system options" },
-      );
-      const osOptions = await app.execute(`
-      return [...document.querySelectorAll('[cmdk-item]')].map((item) => ({
-        text: item.textContent.trim(),
-        disabled: item.getAttribute('aria-disabled') === 'true',
-      }));
-    `);
-      assert.equal(osOptions.length, 5, JSON.stringify(osOptions));
-      assert.deepEqual(
-        osOptions.filter((option) => !option.disabled).map((o) => o.text),
-        [hostOs],
-      );
-      assert.ok(
-        osOptions
-          .filter((option) => option.disabled)
-          .every((option) => option.text.endsWith("PRO")),
-        JSON.stringify(osOptions),
-      );
-      await app.pressShortcut({ key: "Escape" });
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return !document.querySelector('[cmdk-item]') && Boolean(document.querySelector('#profile-name'));`,
-          ),
-        { description: "the OS menu to close and the dialog to stay" },
-      );
+      // Nothing the app cannot do here is offered: no operating system but this
+      // computer's, on either engine, and no plan badge.
+      for (const engine of ["chromium", "wayfern"]) {
+        await app.clickSelector(
+          `[data-slot="profile-engine"] [data-value="${engine}"]`,
+        );
+        assert.deepEqual(
+          await app.execute(`
+          const dialog = document.querySelector('[role="dialog"]');
+          return {
+            os: Boolean(dialog.querySelector('#profile-os')),
+            badge: Boolean(dialog.querySelector('[data-slot="pro-badge"]')),
+            count: Boolean(dialog.querySelector('[data-slot="profile-count-stepper"]')),
+          };
+        `),
+          { os: false, badge: false, count: true },
+          engine,
+        );
+      }
       // Adding a route is part of the route list, and stays there when the
       // search finds nothing.
       await app.clickSelector("#profile-proxy");
@@ -371,7 +359,8 @@ test("profile creation stays compact and saves basic, protected, and ephemeral p
       await app.fillSelector("#profile-name", "Protected profile");
       await app.clickSelector("#profile-proxy");
       await app.fillSelector("[cmdk-input]", "Creation proxy");
-      await app.clickText(proxy.name, { roles: ["option"] });
+      // On this computer, so it is listed as a local client with a badge.
+      await app.clickText(proxy.name, { roles: ["option"], exact: false });
       await app.clickSelector("#enable-password");
       await app.fillSelector("#profile-password", "short");
       await app.clickTextIn('[role="dialog"]', en.common.buttons.create, {
@@ -861,6 +850,9 @@ test("New opens on the page's kind, keeps each tab's input, and a create that wa
     await app.clickSelector(`[aria-label="${en.rail.profiles}"]`);
     await openNew("profile");
     assert.equal(await value("#profile-name"), "Draft profile");
+    await app.clickSelector(
+      '[data-slot="profile-engine"] [data-value="wayfern"]',
+    );
     await download("downloading");
     await app.waitFor(
       () =>
@@ -2675,273 +2667,284 @@ test("the integrations page ships only the Local API tab and never names remote 
   });
 });
 
-test("MCP clients on this computer come first, and toolsets go to the connected clients", async () => {
-  await withApp("ui-mcp-clients", async (app) => {
-    await stubCommand(app, "get_remote_control_entitlement", true);
-    await stubCommand(app, "get_mcp_remote_status", {
-      enabled: true,
-      connected: true,
-      instanceId: "ui-mcp-clients",
-      lastError: null,
-    });
-    await stubCommand(app, "get_mcp_remote_credential", {
-      present: true,
-      tokenPrefix: "dmk_ui",
-    });
-    const remoteKey = "dmk_ui_0123456789abcdefghijklmnopqrstuvwxyz";
-    await stubCommand(app, "get_app_settings", {
-      ...(await app.invoke("get_app_settings")),
-      mcp_remote_key: remoteKey,
-    });
-    const agent = (id, display_name, connected, detected) => ({
-      id,
-      display_name,
-      category: "cli",
-      connected,
-      current: connected,
-      detected,
-      token_env: null,
-    });
-    await stubCommand(app, "list_mcp_agents", [
-      agent("cursor", "Cursor", false, false),
-      agent("codex", "Codex", false, true),
-      agent("claude-code", "Claude Code", true, true),
-      agent("pi", "Pi", false, true),
-      agent("zed", "Zed", false, false),
-    ]);
-    await stubCommand(app, "add_mcp_to_agent", null);
-    await stubCommand(app, "set_mcp_toolsets", []);
-    await stubCommand(app, "forget_mcp_remote_credential", null);
-    const calls = (command) =>
-      app.execute(
-        "return (window.__donutStubbedCalls ?? []).filter((c) => c.command === arguments[0]).map((c) => c.payload);",
-        [command],
+test(
+  "MCP clients on this computer come first, and toolsets go to the connected clients",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp("ui-mcp-clients", async (app) => {
+      await stubCommand(app, "get_remote_control_entitlement", true);
+      await stubCommand(app, "get_mcp_remote_status", {
+        enabled: true,
+        connected: true,
+        instanceId: "ui-mcp-clients",
+        lastError: null,
+      });
+      await stubCommand(app, "get_mcp_remote_credential", {
+        present: true,
+        tokenPrefix: "dmk_ui",
+      });
+      const remoteKey = "dmk_ui_0123456789abcdefghijklmnopqrstuvwxyz";
+      await stubCommand(app, "get_app_settings", {
+        ...(await app.invoke("get_app_settings")),
+        mcp_remote_key: remoteKey,
+      });
+      const agent = (id, display_name, connected, detected) => ({
+        id,
+        display_name,
+        category: "cli",
+        connected,
+        current: connected,
+        detected,
+        token_env: null,
+      });
+      await stubCommand(app, "list_mcp_agents", [
+        agent("cursor", "Cursor", false, false),
+        agent("codex", "Codex", false, true),
+        agent("claude-code", "Claude Code", true, true),
+        agent("pi", "Pi", false, true),
+        agent("zed", "Zed", false, false),
+      ]);
+      await stubCommand(app, "add_mcp_to_agent", null);
+      await stubCommand(app, "set_mcp_toolsets", []);
+      await stubCommand(app, "forget_mcp_remote_credential", null);
+      const calls = (command) =>
+        app.execute(
+          "return (window.__donutStubbedCalls ?? []).filter((c) => c.command === arguments[0]).map((c) => c.payload);",
+          [command],
+        );
+      const shown = () =>
+        app.execute(
+          `return [...document.querySelectorAll('[data-slot="mcp-client"]')].map((node) => node.dataset.agentId);`,
+        );
+
+      await app.clickSelector('[aria-label="Integrations"]');
+      await app.clickText(en.integrations.tabRemote, { roles: ["tab"] });
+      await app.waitForText(en.integrations.mcp.onThisComputer);
+      assert.deepEqual(
+        await shown(),
+        ["claude-code", "codex", "pi"],
+        "connected first, then the other apps found here; the rest wait",
       );
-    const shown = () =>
-      app.execute(
-        `return [...document.querySelectorAll('[data-slot="mcp-client"]')].map((node) => node.dataset.agentId);`,
+      await app.clickSelector('[data-slot="mcp-show-more"]');
+      await app.waitFor(async () => (await shown()).length === 5, {
+        description: "every client after Show more",
+      });
+
+      await app.clickSelector('[data-slot="mcp-add-all"]');
+      await app.waitFor(
+        async () => (await calls("add_mcp_to_agent")).length === 2,
+        {
+          description: "one add per suggested client",
+        },
       );
-
-    await app.clickSelector('[aria-label="Integrations"]');
-    await app.clickText(en.integrations.tabRemote, { roles: ["tab"] });
-    await app.waitForText(en.integrations.mcp.onThisComputer);
-    assert.deepEqual(
-      await shown(),
-      ["claude-code", "codex", "pi"],
-      "connected first, then the other apps found here; the rest wait",
-    );
-    await app.clickSelector('[data-slot="mcp-show-more"]');
-    await app.waitFor(async () => (await shown()).length === 5, {
-      description: "every client after Show more",
-    });
-
-    await app.clickSelector('[data-slot="mcp-add-all"]');
-    await app.waitFor(
-      async () => (await calls("add_mcp_to_agent")).length === 2,
-      {
-        description: "one add per suggested client",
-      },
-    );
-    assert.deepEqual(
-      (await calls("add_mcp_to_agent")).map((payload) => payload.agentId),
-      ["codex", "pi"],
-    );
-
-    await app.clickSelector('[data-slot="mcp-toolsets"]');
-    await app.waitForText(en.integrations.mcp.toolsets.title);
-    await app.capture("mcp-toolsets");
-    await app.clickSelector('[data-toolset="cookies"]');
-    await app.waitFor(
-      async () => (await calls("set_mcp_toolsets")).length === 1,
-      {
-        description: "the toolset choice saved",
-      },
-    );
-    assert.deepEqual((await calls("set_mcp_toolsets"))[0].toolsets, [
-      "organize",
-      "network",
-      "traffic",
-      "fingerprint",
-      "extensions",
-      "sync",
-      "remote",
-      "recipes",
-    ]);
-    await dismissSurface(app);
-
-    // The page shows the credential by its prefix only; every copy carries
-    // the whole key, so a pasted command runs as is.
-    await app.execute(
-      `window.__copied = [];
-       navigator.clipboard.writeText = async (text) => { window.__copied.push(text); };`,
-    );
-    const copied = () => app.execute("return window.__copied;");
-    const page = await app.bodyText();
-    assert.ok(!page.includes(remoteKey), "the full key is never on screen");
-    assert.ok(page.includes("dmk_ui…"), page);
-    const remoteTarget = { baseUrl: REMOTE_MCP_URL, token: remoteKey };
-    await app.clickSelector(
-      '[data-slot="code-snippet"]:has([data-testid="integrations-remote-example"]) button',
-    );
-    await app.waitFor(async () => (await copied()).length === 1, {
-      description: "the remote quick start was copied",
-    });
-    assert.equal(
-      (await copied())[0],
-      oneLine(curlSnippet(REMOTE_MCP_EXAMPLES[0].request, remoteTarget)),
-    );
-    await app.clickSelector('[data-slot="mcp-credential"] button');
-    await app.waitFor(async () => (await copied()).length === 2, {
-      description: "the credential was copied",
-    });
-    assert.equal((await copied())[1], remoteKey);
-    await app.clickText(en.integrations.examples.open);
-    await app.waitForText(en.integrations.examples.remoteTitle);
-    const examples =
-      (await dialogText(app, en.integrations.examples.remoteTitle)) ?? "";
-    assert.ok(!examples.includes(remoteKey), "the full key is never on screen");
-    assert.ok(examples.includes(en.integrations.examples.credentialIncluded));
-    await app.clickSelector('[data-testid="code-example-listTools"]');
-    await app.clickSelector(
-      '[data-testid="code-examples-dialog"] [data-slot="code-snippet"] button',
-    );
-    await app.waitFor(async () => (await copied()).length === 3, {
-      description: "the List tools example was copied",
-    });
-    assert.equal(
-      (await copied())[2],
-      curlSnippet(REMOTE_MCP_EXAMPLES[0].request, remoteTarget),
-    );
-    await dismissSurface(app);
-
-    // Forgetting the credential asks first, then revokes and removes it.
-    await app.clickSelector('[data-slot="mcp-credential-forget"]');
-    await app.waitForText(en.integrations.remote.credentialForgetTitle);
-    await app.clickTextIn(
-      '[role="dialog"]',
-      en.integrations.remote.credentialForget,
-      { roles: ["button"] },
-    );
-    await app.waitFor(
-      async () => (await calls("forget_mcp_remote_credential")).length === 1,
-      { description: "the confirmed forget reached the backend" },
-    );
-    await app.waitForText(en.integrations.remote.credentialForgotten);
-    await dismissSurface(app);
-  });
-});
-
-test("a rotated credential reaches the connected clients, and Retry never mints again", async () => {
-  await withApp("ui-mcp-rotation", async (app) => {
-    await stubCommand(app, "get_remote_control_entitlement", true);
-    await stubCommand(app, "get_mcp_remote_status", {
-      enabled: true,
-      connected: true,
-      instanceId: "ui-mcp-rotation",
-      lastError: null,
-    });
-    await stubCommand(app, "get_mcp_remote_credential", {
-      present: true,
-      tokenPrefix: "dmk_ui",
-    });
-    const remoteKey = "dmk_ui_0123456789abcdefghijklmnopqrstuvwxyz";
-    await stubCommand(app, "get_app_settings", {
-      ...(await app.invoke("get_app_settings")),
-      mcp_remote_key: remoteKey,
-    });
-    const agent = (id, display_name, current) => ({
-      id,
-      display_name,
-      category: "cli",
-      connected: true,
-      current,
-      detected: true,
-      token_env: id === "fx" ? "DONUT_MCP_TOKEN" : null,
-    });
-    await stubCommand(app, "list_mcp_agents", [
-      agent("claude-code", "Claude Code", true),
-      agent("cursor", "Cursor", false),
-      agent("fx", "fx", true),
-    ]);
-    await stubCommand(app, "rotate_mcp_remote_credential", {
-      token_prefix: "dmk_ui",
-      failed_clients: ["cursor"],
-    });
-    await stubCommand(app, "refresh_mcp_agents", []);
-    await stubCommand(app, "add_mcp_to_agent", null);
-    const calls = (command) =>
-      app.execute(
-        "return (window.__donutStubbedCalls ?? []).filter((c) => c.command === arguments[0]).map((c) => c.payload);",
-        [command],
+      assert.deepEqual(
+        (await calls("add_mcp_to_agent")).map((payload) => payload.agentId),
+        ["codex", "pi"],
       );
 
-    await app.clickSelector('[aria-label="Integrations"]');
-    await app.clickText(en.integrations.tabRemote, { roles: ["tab"] });
-    await app.waitForText(en.integrations.mcp.onThisComputer);
+      await app.clickSelector('[data-slot="mcp-toolsets"]');
+      await app.waitForText(en.integrations.mcp.toolsets.title);
+      await app.capture("mcp-toolsets");
+      await app.clickSelector('[data-toolset="cookies"]');
+      await app.waitFor(
+        async () => (await calls("set_mcp_toolsets")).length === 1,
+        {
+          description: "the toolset choice saved",
+        },
+      );
+      assert.deepEqual((await calls("set_mcp_toolsets"))[0].toolsets, [
+        "organize",
+        "network",
+        "traffic",
+        "fingerprint",
+        "extensions",
+        "sync",
+        "remote",
+        "recipes",
+      ]);
+      await dismissSurface(app);
 
-    // Rotating says to restart the open clients. A client it missed is
-    // retried with the stored key, never with a second mint, which would
-    // revoke the key the other clients just got.
-    await app.clickText(en.integrations.remote.credentialRotate);
-    await app.waitForText(en.integrations.remote.credentialRestartClients);
-    await app.waitForText(
-      en.integrations.remote.credentialClientsFailed.replace(
-        "{{clients}}",
-        "Cursor",
-      ),
-    );
-    await app.clickTextIn("[data-sonner-toast]", en.common.buttons.retry, {
-      roles: ["button"],
-    });
-    await app.waitFor(
-      async () => (await calls("refresh_mcp_agents")).length === 1,
-      { description: "Retry wrote the stored key again" },
-    );
-    assert.equal(
-      (await calls("rotate_mcp_remote_credential")).length,
-      1,
-      "Retry must not mint again",
-    );
-    await app.waitForText(en.integrations.remote.credentialClientsUpdated);
-
-    // fx reads the key from the shell, so it is told to export the new one;
-    // the line on screen shows only the prefix.
-    await app.waitForText(en.integrations.remote.fxReexport);
-    const fx = await app.execute(
-      `return document.querySelector('[data-slot="mcp-fx-reexport"]')?.innerText ?? "";`,
-    );
-    assert.ok(fx.includes("export DONUT_MCP_TOKEN=dmk_ui…"), fx);
-    assert.ok(!fx.includes(remoteKey), "the full key is never on screen");
-
-    // The pointer left on the toasts by Retry keeps their stack open over
-    // the client cards. It moves away, as a person's would.
-    await app.execute(
-      `for (const list of document.querySelectorAll("[data-sonner-toaster]"))
-         list.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));`,
-    );
-
-    // Only the client that holds an older key offers Update, and Update
-    // writes the stored key into that client alone.
-    assert.equal(
+      // The page shows the credential by its prefix only; every copy carries
+      // the whole key, so a pasted command runs as is.
       await app.execute(
-        `return document.querySelectorAll('[data-slot="mcp-client-update"]').length;`,
-      ),
-      1,
-    );
-    await app.clickSelector(
-      '[data-agent-id="cursor"] [data-slot="mcp-client-update"]',
-    );
-    await app.waitFor(
-      async () => (await calls("add_mcp_to_agent")).length === 1,
-      { description: "Update reached the backend" },
-    );
-    assert.equal((await calls("add_mcp_to_agent"))[0].agentId, "cursor");
-    await app.waitForText(
-      en.integrations.mcp.updatedClient.replace("{{name}}", "Cursor"),
-    );
-    await dismissSurface(app);
-  });
-});
+        `window.__copied = [];
+       navigator.clipboard.writeText = async (text) => { window.__copied.push(text); };`,
+      );
+      const copied = () => app.execute("return window.__copied;");
+      const page = await app.bodyText();
+      assert.ok(!page.includes(remoteKey), "the full key is never on screen");
+      assert.ok(page.includes("dmk_ui…"), page);
+      const remoteTarget = { baseUrl: REMOTE_MCP_URL, token: remoteKey };
+      await app.clickSelector(
+        '[data-slot="code-snippet"]:has([data-testid="integrations-remote-example"]) button',
+      );
+      await app.waitFor(async () => (await copied()).length === 1, {
+        description: "the remote quick start was copied",
+      });
+      assert.equal(
+        (await copied())[0],
+        oneLine(curlSnippet(REMOTE_MCP_EXAMPLES[0].request, remoteTarget)),
+      );
+      await app.clickSelector('[data-slot="mcp-credential"] button');
+      await app.waitFor(async () => (await copied()).length === 2, {
+        description: "the credential was copied",
+      });
+      assert.equal((await copied())[1], remoteKey);
+      await app.clickText(en.integrations.examples.open);
+      await app.waitForText(en.integrations.examples.remoteTitle);
+      const examples =
+        (await dialogText(app, en.integrations.examples.remoteTitle)) ?? "";
+      assert.ok(
+        !examples.includes(remoteKey),
+        "the full key is never on screen",
+      );
+      assert.ok(examples.includes(en.integrations.examples.credentialIncluded));
+      await app.clickSelector('[data-testid="code-example-listTools"]');
+      await app.clickSelector(
+        '[data-testid="code-examples-dialog"] [data-slot="code-snippet"] button',
+      );
+      await app.waitFor(async () => (await copied()).length === 3, {
+        description: "the List tools example was copied",
+      });
+      assert.equal(
+        (await copied())[2],
+        curlSnippet(REMOTE_MCP_EXAMPLES[0].request, remoteTarget),
+      );
+      await dismissSurface(app);
+
+      // Forgetting the credential asks first, then revokes and removes it.
+      await app.clickSelector('[data-slot="mcp-credential-forget"]');
+      await app.waitForText(en.integrations.remote.credentialForgetTitle);
+      await app.clickTextIn(
+        '[role="dialog"]',
+        en.integrations.remote.credentialForget,
+        { roles: ["button"] },
+      );
+      await app.waitFor(
+        async () => (await calls("forget_mcp_remote_credential")).length === 1,
+        { description: "the confirmed forget reached the backend" },
+      );
+      await app.waitForText(en.integrations.remote.credentialForgotten);
+      await dismissSurface(app);
+    });
+  },
+);
+
+test(
+  "a rotated credential reaches the connected clients, and Retry never mints again",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp("ui-mcp-rotation", async (app) => {
+      await stubCommand(app, "get_remote_control_entitlement", true);
+      await stubCommand(app, "get_mcp_remote_status", {
+        enabled: true,
+        connected: true,
+        instanceId: "ui-mcp-rotation",
+        lastError: null,
+      });
+      await stubCommand(app, "get_mcp_remote_credential", {
+        present: true,
+        tokenPrefix: "dmk_ui",
+      });
+      const remoteKey = "dmk_ui_0123456789abcdefghijklmnopqrstuvwxyz";
+      await stubCommand(app, "get_app_settings", {
+        ...(await app.invoke("get_app_settings")),
+        mcp_remote_key: remoteKey,
+      });
+      const agent = (id, display_name, current) => ({
+        id,
+        display_name,
+        category: "cli",
+        connected: true,
+        current,
+        detected: true,
+        token_env: id === "fx" ? "DONUT_MCP_TOKEN" : null,
+      });
+      await stubCommand(app, "list_mcp_agents", [
+        agent("claude-code", "Claude Code", true),
+        agent("cursor", "Cursor", false),
+        agent("fx", "fx", true),
+      ]);
+      await stubCommand(app, "rotate_mcp_remote_credential", {
+        token_prefix: "dmk_ui",
+        failed_clients: ["cursor"],
+      });
+      await stubCommand(app, "refresh_mcp_agents", []);
+      await stubCommand(app, "add_mcp_to_agent", null);
+      const calls = (command) =>
+        app.execute(
+          "return (window.__donutStubbedCalls ?? []).filter((c) => c.command === arguments[0]).map((c) => c.payload);",
+          [command],
+        );
+
+      await app.clickSelector('[aria-label="Integrations"]');
+      await app.clickText(en.integrations.tabRemote, { roles: ["tab"] });
+      await app.waitForText(en.integrations.mcp.onThisComputer);
+
+      // Rotating says to restart the open clients. A client it missed is
+      // retried with the stored key, never with a second mint, which would
+      // revoke the key the other clients just got.
+      await app.clickText(en.integrations.remote.credentialRotate);
+      await app.waitForText(en.integrations.remote.credentialRestartClients);
+      await app.waitForText(
+        en.integrations.remote.credentialClientsFailed.replace(
+          "{{clients}}",
+          "Cursor",
+        ),
+      );
+      await app.clickTextIn("[data-sonner-toast]", en.common.buttons.retry, {
+        roles: ["button"],
+      });
+      await app.waitFor(
+        async () => (await calls("refresh_mcp_agents")).length === 1,
+        { description: "Retry wrote the stored key again" },
+      );
+      assert.equal(
+        (await calls("rotate_mcp_remote_credential")).length,
+        1,
+        "Retry must not mint again",
+      );
+      await app.waitForText(en.integrations.remote.credentialClientsUpdated);
+
+      // fx reads the key from the shell, so it is told to export the new one;
+      // the line on screen shows only the prefix.
+      await app.waitForText(en.integrations.remote.fxReexport);
+      const fx = await app.execute(
+        `return document.querySelector('[data-slot="mcp-fx-reexport"]')?.innerText ?? "";`,
+      );
+      assert.ok(fx.includes("export DONUT_MCP_TOKEN=dmk_ui…"), fx);
+      assert.ok(!fx.includes(remoteKey), "the full key is never on screen");
+
+      // The pointer left on the toasts by Retry keeps their stack open over
+      // the client cards. It moves away, as a person's would.
+      await app.execute(
+        `for (const list of document.querySelectorAll("[data-sonner-toaster]"))
+         list.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));`,
+      );
+
+      // Only the client that holds an older key offers Update, and Update
+      // writes the stored key into that client alone.
+      assert.equal(
+        await app.execute(
+          `return document.querySelectorAll('[data-slot="mcp-client-update"]').length;`,
+        ),
+        1,
+      );
+      await app.clickSelector(
+        '[data-agent-id="cursor"] [data-slot="mcp-client-update"]',
+      );
+      await app.waitFor(
+        async () => (await calls("add_mcp_to_agent")).length === 1,
+        { description: "Update reached the backend" },
+      );
+      assert.equal((await calls("add_mcp_to_agent"))[0].agentId, "cursor");
+      await app.waitForText(
+        en.integrations.mcp.updatedClient.replace("{{name}}", "Cursor"),
+      );
+      await dismissSurface(app);
+    });
+  },
+);
 
 test("the local API page shows a one-line example and opens runnable examples in a dialog", async () => {
   await withApp(
@@ -3112,11 +3115,6 @@ test("the local API page shows a one-line example and opens runnable examples in
       await app.capture("integrations-local-api-examples");
       await dismissSurface(app);
       await dismissSurface(app);
-
-      await app.clickSelector(`[aria-label="${en.rail.account}"]`);
-      await app.waitForText(en.account.signedOutDescription);
-      await app.capture("account-signed-out");
-      await dismissSurface(app);
     },
     { seedDownloadedBrowser: true },
   );
@@ -3129,7 +3127,6 @@ test("all primary navigation buttons and sub-page tabs render and remain interac
       ["Network", /Proxies|VPNs|DNS/i],
       ["Extensions", /Extensions|Groups/i],
       ["Integrations", /API|MCP/i],
-      ["Account", /Account|Sign in/i],
     ];
     for (const [label, expected] of surfaces) {
       await app.clickSelector(`[aria-label="${label}"]`);
@@ -3513,7 +3510,7 @@ test("About exposes a searchable, responsive third-party license inventory", asy
         app.execute(`return Boolean(document.querySelector("[role='menu']"));`),
       { description: "More menu" },
     );
-    await app.clickText("About Donut Browser", {
+    await app.clickText(en.rail.more.about, {
       exact: false,
       roles: ["menuitem"],
     });
@@ -3528,7 +3525,9 @@ test("About exposes a searchable, responsive third-party license inventory", asy
     const aboutText = await app.execute(
       `return document.querySelector("[role='dialog']")?.textContent ?? "";`,
     );
-    assert.doesNotMatch(aboutText, /AGPL-3\.0|licensed under/i);
+    // A fork has to name its license and where it comes from.
+    assert.match(aboutText, /AGPL-3\.0/);
+    assert.match(aboutText, /Donut Browser/);
 
     await app.clickText("Licenses", { roles: ["button"] });
     await app.waitFor(
@@ -3613,7 +3612,8 @@ test("About exposes a searchable, responsive third-party license inventory", asy
     await app.waitFor(
       () =>
         app.execute(
-          `return document.querySelector("[role='dialog'] [data-slot='dialog-title']")?.textContent === "Donut Browser";`,
+          `return document.querySelector("[role='dialog'] [data-slot='dialog-title']")?.textContent === arguments[0];`,
+          [PRODUCT_NAME],
         ),
       { description: "About view after returning from licenses" },
     );
@@ -3808,12 +3808,14 @@ test("first-run onboarding is short, fits the window, and hands over to profile 
           const layout = await app.waitFor(
             async () => {
               const state = await welcomeLayout(app);
-              return state?.step === step ? state : null;
+              // The first frame after a resize still has the old layout.
+              return state?.step === step && !state.scrolls ? state : null;
             },
-            { description: `the ${step} step at ${width}x${height}` },
+            {
+              description: `the ${step} step, unscrolled, at ${width}x${height}`,
+            },
           );
           assert.ok(layout.inside, `${step} inside ${width}x${height}`);
-          assert.ok(!layout.scrolls, `${step} fits ${width}x${height}`);
           assert.equal(layout.clip, false, "no cropped clip on a short window");
           if (step === "intro") {
             assert.equal(layout.focused, en.welcome.next, "Enter goes on");
@@ -3870,7 +3872,7 @@ test("first-run onboarding is short, fits the window, and hands over to profile 
       assert.equal(name.selected, name.value.length, "typing replaces it");
       assert.equal(await app.invoke("get_onboarding_completed"), true);
     },
-    { onboardingCompleted: false },
+    { onboardingCompleted: false, settings: { language: "en" } },
   );
 });
 
@@ -3944,7 +3946,11 @@ test("the first profile gets one coach mark on its Launch button, and the page s
         { description: "the mark gone after Escape" },
       );
     },
-    { onboardingCompleted: false, seedDownloadedBrowser: true },
+    {
+      onboardingCompleted: false,
+      settings: { language: "en" },
+      seedDownloadedBrowser: true,
+    },
   );
 });
 
@@ -4026,7 +4032,7 @@ test("system and bulk launch settings stay as saved", async () => {
   });
 });
 
-test("the Donut logo marks a stopped sync and opens its page", async () => {
+test("the logo marks a stopped sync and opens its page", async () => {
   await withApp(
     "ui-app-attention-sync",
     async (app) => {
@@ -4065,7 +4071,7 @@ test("the Donut logo marks a stopped sync and opens its page", async () => {
       await health("syncing");
       assert.equal(await mark(), true);
       await app.clickSelector('[data-slot="rail-logo"]');
-      await app.waitForText(en.account.signedOutDescription);
+      await app.waitForText(en.sync.serverUrl);
       await health("idle");
       await app.waitFor(async () => !(await mark()), {
         description: "a clean pass clears the mark",
@@ -4659,519 +4665,20 @@ test("a folder with no manifest fails with the translated reason, not a raw code
   });
 });
 
-test("scheduled recipes stay behind the plan, and a schedule is built from the form", async () => {
-  await withApp(
-    "ui-agent-schedules",
-    async (app) => {
-      const profile = await createUiProfile(app, "Scheduled Profile");
-      const user = (plan) => ({
-        logged_in_at: new Date().toISOString(),
-        user: {
-          id: "ui-schedules",
-          email: "schedules@example.test",
-          plan,
-          planPeriod: "monthly",
-          subscriptionStatus: "active",
-          profileLimit: 50,
-          cloudProfilesUsed: 0,
-          proxyBandwidthLimitMb: 0,
-          proxyBandwidthUsedMb: 0,
-          proxyBandwidthExtraMb: 0,
-          isPrimaryDevice: true,
-        },
-      });
-      await stubCommand(app, "get_mcp_remote_status", {
-        enabled: true,
-        connected: true,
-        instanceId: "ui-schedules",
-        lastError: null,
-      });
-      await stubCommand(app, "get_agent_recipes", [
-        {
-          id: "r1",
-          name: "Check orders",
-          steps: [{ type: "navigate", url: "https://example.com" }],
-        },
-      ]);
-      await stubCommand(app, "list_agent_schedules", [
-        {
-          id: "s1",
-          name: "Hourly check",
-          enabled: true,
-          target: "fleet",
-          recipeId: "r1",
-          profileIds: [profile.id],
-          groupId: null,
-          cadence: "interval",
-          daysMask: 31,
-          runAtMinute: 540,
-          timezone: "UTC",
-          runOnceAt: null,
-          intervalMinutes: 60,
-          nextRunAt: new Date(Date.now() + 3_600_000).toISOString(),
-          lastRunAt: null,
-        },
-      ]);
-      await stubCommand(app, "create_agent_schedule", { id: "s2" });
-      const calls = (command) =>
-        app.execute(
-          "return (window.__donutStubbedCalls ?? []).filter((c) => c.command === arguments[0]).map((c) => c.payload);",
-          [command],
-        );
-
-      const signIn = async (plan) => {
-        await stubCommand(app, "cloud_get_user", user(plan));
-        await app.invoke("plugin:event|emit", {
-          event: "cloud-auth-changed",
-          payload: null,
-        });
-      };
-
-      // A plan without schedules never reaches the form.
-      await signIn("free");
-      await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[data-testid="agent-setup-plan"]'));`,
-          ),
-        { description: "the one plan state" },
-      );
-      assert.equal(
-        await app.execute(
-          `return !document.querySelector('[data-slot="agent-schedules"]') &&
-             !document.querySelector('[data-testid^="agent-tab-"]');`,
-        ),
-        true,
-        "no views and no schedules list without the plan",
-      );
-      await app.clickSelector(`[aria-label="${en.rail.profiles}"]`);
-
-      await signIn("pro");
-      // Turning paid opens the one-time welcome; close it first.
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[role="dialog"]'));`,
-          ),
-        { description: "the paid welcome" },
-      );
-      await dismissSurface(app);
-      await app.waitFor(
-        () => app.execute(`return !document.querySelector('[role="dialog"]');`),
-        { description: "the welcome closed" },
-      );
-      await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
-      await app.clickSelector('[data-testid="agent-tab-schedules"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-schedule"]')?.innerText ?? null;`,
-          ),
-        { description: "the stored schedule" },
-      );
-      const row = await app.execute(
-        `return document.querySelector('[data-slot="agent-schedule"]').innerText;`,
-      );
-      assert.match(row, /Hourly check/);
-      assert.match(
-        row,
-        new RegExp(
-          en.agent.schedules.summaryInterval.replace("{{minutes}}", "60"),
-        ),
-      );
-
-      await app.clickSelector('[data-slot="agent-schedule-new"]');
-      await app.fillSelector("#agent-schedule-name", "Weekday check");
-      await app.clickSelector(`#agent-schedule-profile-${profile.id}`);
-      // A webhook must be https; the form says so and does not save.
-      const saveDisabled = () =>
-        app.execute(
-          `return document.querySelector('[data-slot="agent-schedule-save"]').disabled;`,
-        );
-      await app.fillSelector(
-        "#agent-schedule-webhook",
-        "http://hooks.example.test/donut",
-      );
-      await app.waitFor(saveDisabled, { description: "save refused" });
-      await app.fillSelector(
-        "#agent-schedule-webhook",
-        "https://hooks.example.test/donut",
-      );
-      await app.waitFor(async () => !(await saveDisabled()), {
-        description: "save allowed",
-      });
-      await app.capture("agent-schedule-editor");
-      await app.clickSelector('[data-slot="agent-schedule-save"]');
-      await app.waitFor(
-        async () => (await calls("create_agent_schedule")).length === 1,
-        {
-          description: "the schedule sent to the cloud",
-        },
-      );
-      const [created] = await calls("create_agent_schedule");
-      assert.equal(created.schedule.name, "Weekday check");
-      assert.equal(created.schedule.recipeId, "r1");
-      assert.equal(created.schedule.target, "fleet");
-      assert.deepEqual(created.schedule.profileIds, [profile.id]);
-      assert.equal(created.schedule.cadence, "weekly");
-      assert.equal(
-        created.schedule.daysMask,
-        0b0011111,
-        "Monday to Friday by default",
-      );
-      assert.equal(created.schedule.runAtMinute, 9 * 60);
-      assert.ok(created.schedule.timezone);
-      assert.equal(created.schedule.enabled, true);
-      assert.equal(created.schedule.notifyEmail, true, "email on by default");
-      assert.equal(
-        created.schedule.webhookUrl,
-        "https://hooks.example.test/donut",
-      );
-      assert.equal(
-        created.schedule.intervalMinutes,
-        undefined,
-        "only the weekly fields",
-      );
-
-      // A recipe also runs once on demand: the profile and the place it runs
-      // go to the cloud, which replays it.
-      await stubCommand(app, "run_agent_recipe_now", { id: "replay-1" });
-      await app.clickSelector('[data-testid="agent-tab-recipes"]');
-      await app.clickSelector(
-        `[data-slot="agent-recipe-run"][aria-label="${en.agent.recipes.runAria.replace("{{name}}", "Check orders")}"]`,
-      );
-      await app.clickSelector('[data-slot="agent-recipe-run-profile"]');
-      await app.clickText("Scheduled Profile", { roles: ["option"] });
-      await app.clickSelector('[data-slot="agent-recipe-run-start"]');
-      await app.waitFor(
-        async () => (await calls("run_agent_recipe_now")).length === 1,
-        { description: "the run sent to the cloud" },
-      );
-      const [run] = await calls("run_agent_recipe_now");
-      assert.equal(run.recipeId, "r1");
-      assert.equal(run.profileId, profile.id);
-      assert.equal(run.target, "desktop", "a connected desktop runs it here");
-    },
-    { seedDownloadedBrowser: true },
-  );
-});
-
-test("a launcher seat opens the team's profiles but cannot change them, and an owner reads the team's log", async () => {
-  await withApp(
-    "ui-team-roles",
-    async (app) => {
-      const profile = await createUiProfile(app, "Team Profile");
-      const group = await app.invoke("create_profile_group", { name: "Shop" });
-      const calls = (command) =>
-        app.execute(
-          "return (window.__donutStubbedCalls ?? []).filter((c) => c.command === arguments[0]).map((c) => c.payload);",
-          [command],
-        );
-      const user = (teamRole) => ({
-        logged_in_at: new Date().toISOString(),
-        user: {
-          id: "ui-team-seat",
-          email: "seat@example.test",
-          plan: "team",
-          planPeriod: "monthly",
-          subscriptionStatus: "active",
-          profileLimit: 50,
-          cloudProfilesUsed: 0,
-          proxyBandwidthLimitMb: 0,
-          proxyBandwidthUsedMb: 0,
-          proxyBandwidthExtraMb: 0,
-          isPrimaryDevice: true,
-          teamId: "team-1",
-          teamName: "Shop team",
-          teamRole,
-        },
-      });
-      const signIn = async (teamRole) => {
-        await stubCommand(app, "cloud_get_user", user(teamRole));
-        await app.invoke("plugin:event|emit", {
-          event: "cloud-auth-changed",
-          payload: null,
-        });
-      };
-      // A paid seat opens the one-time welcome; close it when it comes.
-      const closeWelcome = async () => {
-        const opened = await app
-          .waitFor(
-            () =>
-              app.execute(
-                `return Boolean(document.querySelector('[role="dialog"]'));`,
-              ),
-            { timeoutMs: 4000, description: "the paid welcome" },
-          )
-          .catch(() => false);
-        if (!opened) return;
-        await dismissSurface(app);
-        await app.waitFor(
-          () =>
-            app.execute(`return !document.querySelector('[role="dialog"]');`),
-          { description: "the welcome closed" },
-        );
-      };
-
-      const launcherSeat = path.join(app.root, "donut", "e2e-team-read-only");
-      await writeFile(launcherSeat, "");
-      await signIn("launcher");
-      await closeWelcome();
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-testid="team-read-only-notice"]')?.innerText ?? null;`,
-          ),
-        { description: "the launcher notice" },
-      );
-      assert.equal(
-        await app.execute(
-          `return Boolean(document.querySelector('[data-tip-anchor="new-profile"]'));`,
-        ),
-        false,
-        "a launcher is not offered a new profile",
-      );
-      await app.capture("team-launcher-profiles");
-
-      // The app refuses the edit itself; the profile stays as the team set it.
-      assert.match(
-        await app.invokeError("rename_profile", {
-          profileId: profile.id,
-          newName: "Renamed by a launcher",
-        }),
-        /"code":"TEAM_ROLE_READ_ONLY"/,
-      );
-      assert.match(
-        await app.invokeError("create_profile_group", { name: "Blocked" }),
-        /"code":"TEAM_ROLE_READ_ONLY"/,
-      );
-      const profiles = await app.invoke("list_browser_profiles");
-      assert.equal(
-        profiles.find((p) => p.id === profile.id)?.name,
-        "Team Profile",
-      );
-
-      await stubCommand(app, "list_team_activity", {
-        items: [
-          {
-            id: 3,
-            at: new Date().toISOString(),
-            actor: {
-              userId: "u-admin",
-              email: "admin@example.test",
-              kind: "desktop",
-            },
-            action: "profile.update",
-            target: { type: "profile", id: profile.id, name: null },
-            detail: { fields: ["tags", "dns_server"] },
-            source: "client",
-          },
-          {
-            id: 2,
-            at: new Date(Date.now() - 60_000).toISOString(),
-            actor: {
-              userId: "u-launcher",
-              email: "launcher@example.test",
-              kind: "desktop",
-            },
-            action: "profile.launch",
-            target: { type: "profile", id: profile.id, name: null },
-            detail: null,
-            source: "server",
-          },
-          {
-            id: 1,
-            at: new Date(Date.now() - 120_000).toISOString(),
-            actor: {
-              userId: "u-launcher",
-              email: "launcher@example.test",
-              kind: "web",
-            },
-            action: "member.join",
-            target: { type: "member", id: "u-launcher", name: null },
-            detail: null,
-            source: "server",
-          },
-        ],
-        nextCursor: null,
-      });
-      await rm(launcherSeat);
-      await stubCommand(app, "list_team_members", [
-        {
-          userId: "ui-team-seat",
-          email: "seat@example.test",
-          role: "owner",
-          groupAccess: null,
-        },
-        {
-          userId: "u-admin",
-          email: "admin@example.test",
-          role: "admin",
-          groupAccess: null,
-        },
-        {
-          userId: "u-launcher",
-          email: "launcher@example.test",
-          role: "launcher",
-          groupAccess: null,
-        },
-      ]);
-      await signIn("owner");
-      await closeWelcome();
-      await app.clickSelector(`[aria-label="${en.rail.account}"]`);
-      await app.clickText(en.account.tabs.teamActivity, { roles: ["tab"] });
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-testid="team-activity"] li').length === 3;`,
-          ),
-        { description: "the team's log" },
-      );
-      const rows = await app.execute(
-        `return [...document.querySelectorAll('[data-testid="team-activity"] li')].map((row) => row.innerText);`,
-      );
-      // An id in the log reads as the name this computer has for it.
-      assert.match(
-        rows[0],
-        new RegExp(
-          en.teamActivity.actions.profileUpdate.replace(
-            "{{target}}",
-            "Team Profile",
-          ),
-        ),
-      );
-      assert.match(rows[0], new RegExp(en.teamActivity.fields.dnsServer));
-      assert.match(rows[0], new RegExp(en.teamActivity.via.desktop));
-      assert.match(
-        rows[1],
-        new RegExp(
-          en.teamActivity.actions.profileLaunch.replace(
-            "{{target}}",
-            "Team Profile",
-          ),
-        ),
-      );
-      assert.match(rows[2], new RegExp(en.teamActivity.actions.memberJoin));
-      await app.capture("team-activity-log");
-
-      // A filter reads the log again, narrowed in the cloud.
-      await app.clickSelector('[data-testid="team-activity-member"]');
-      await app.clickText("launcher@example.test", { roles: ["option"] });
-      await app.waitFor(
-        async () =>
-          (await calls("list_team_activity")).some(
-            (payload) => payload?.filter?.actorUserId === "u-launcher",
-          ),
-        { description: "the log read for one member" },
-      );
-
-      // The export saves what the filters show.
-      await stubCommand(app, "plugin:dialog|save", "/tmp/team-activity.csv");
-      await stubCommand(app, "export_team_activity_csv", 3);
-      await app.clickSelector('[data-testid="team-activity-export"]');
-      await app.waitFor(
-        async () => (await calls("export_team_activity_csv")).length === 1,
-        { description: "the CSV export" },
-      );
-      const [exported] = await calls("export_team_activity_csv");
-      assert.equal(exported.path, "/tmp/team-activity.csv");
-      assert.equal(exported.filter.actorUserId, "u-launcher");
-
-      // Access by group: the owner limits the launcher to one group.
-      await app.clickText(en.account.tabs.teamAccess, { roles: ["tab"] });
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-testid="team-access"] li').length === 3;`,
-          ),
-        { description: "the team's members" },
-      );
-      assert.equal(
-        await app.execute(
-          `return document.querySelectorAll('[data-member="ui-team-seat"] button').length;`,
-        ),
-        0,
-        "the owner is never limited",
-      );
-      await stubCommand(app, "set_team_member_access", {
-        userId: "u-launcher",
-        email: "launcher@example.test",
-        role: "launcher",
-        groupAccess: [group.id],
-      });
-      await app.clickSelector('[data-member="u-launcher"] button');
-      await app.clickSelector('label[for="access-some-u-launcher"]');
-      await app.clickSelector(`#access-u-launcher-${group.id}`);
-      await app.capture("team-access-editor");
-      await app.clickSelector('[data-testid="team-access-save"]');
-      await app.waitFor(
-        async () => (await calls("set_team_member_access")).length === 1,
-        { description: "the access sent to the cloud" },
-      );
-      const [access] = await calls("set_team_member_access");
-      assert.deepEqual(access, { userId: "u-launcher", groups: [group.id] });
-      await app.waitFor(
-        async () =>
-          (
-            await app.execute(
-              `return document.querySelector('[data-member="u-launcher"]')?.innerText ?? "";`,
-            )
-          ).includes(en.teamAccess.someGroups_one.replace("{{count}}", "1")),
-        { description: "the new access on the row" },
-      );
-      await dismissSurface(app);
-    },
-    { seedDownloadedBrowser: true },
-  );
-});
-
-test("the agent page guides setup, then shows agents, requests, notes, take-overs and the pause live", async () => {
-  await withApp(
-    "ui-agent",
-    async (app) => {
-      await app.waitForText("No profiles yet");
-      const painted = (testId) =>
-        app.execute(
-          `const el = document.querySelector('[data-testid="' + arguments[0] + '"]');
-         if (!el) return null;
-         const rect = el.getBoundingClientRect();
-         const style = getComputedStyle(el);
-         return rect.width > 0 && rect.height > 0 && Number(style.opacity) === 1 && style.visibility === "visible"
-           ? el.innerText.trim()
-           : null;`,
-          [testId],
-        );
-      const waitPainted = (testId) =>
-        app.waitFor(() => painted(testId), { description: testId });
-      const absent = (testId) =>
-        app.waitFor(
-          () =>
-            app.execute(
-              `return !document.querySelector('[data-testid="' + arguments[0] + '"]');`,
-              [testId],
-            ),
-          { description: `${testId} gone` },
-        );
-
-      // Signed out, the page says what is missing instead of showing controls.
-      await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
-      const signedOut = await waitPainted("agent-setup-signed-out");
-      assert.match(signedOut, new RegExp(en.agent.setup.signedOutTitle));
-      assert.equal(await painted("agent-pause-switch"), null);
-      // Leaving the page unmounts it, so the next visit reads the stubs below.
-      await app.clickSelector(`[aria-label="${en.rail.profiles}"]`);
-      await absent("agent-page");
-
-      const profile = await createUiProfile(app, "Agent UI Profile");
-      const now = Date.now();
-      try {
-        await stubCommand(app, "cloud_get_user", {
+test(
+  "scheduled recipes stay behind the plan, and a schedule is built from the form",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp(
+      "ui-agent-schedules",
+      async (app) => {
+        const profile = await createUiProfile(app, "Scheduled Profile");
+        const user = (plan) => ({
           logged_in_at: new Date().toISOString(),
           user: {
-            id: "ui-agent",
-            email: "agent@example.test",
-            plan: "pro",
+            id: "ui-schedules",
+            email: "schedules@example.test",
+            plan,
             planPeriod: "monthly",
             subscriptionStatus: "active",
             profileLimit: 50,
@@ -5185,318 +4692,832 @@ test("the agent page guides setup, then shows agents, requests, notes, take-over
         await stubCommand(app, "get_mcp_remote_status", {
           enabled: true,
           connected: true,
-          instanceId: "ui-agent-instance",
+          instanceId: "ui-schedules",
           lastError: null,
         });
-        const base = {
-          session_id: "ui-s1",
-          profile_id: null,
-          choices: [],
-          answer: null,
-          answered_at: null,
-          delivered_to: [],
-          done: null,
-          total: null,
-        };
-        const question = {
-          ...base,
-          id: 9001,
-          at: now - 5000,
-          kind: "question",
-          text: "Which shipping address should I use?",
-          choices: ["Home", "Office"],
-          state: "open",
-        };
-        const help = {
-          ...base,
-          id: 9002,
-          at: now - 4000,
-          kind: "help",
-          text: "Solve the verification on the sign-in page",
-          profile_id: profile.id,
-          state: "open",
-        };
-        await stubCommand(app, "get_agent_console", {
-          sessions: [
-            {
-              session_id: "ui-s1",
-              client_name: "Claude Code",
-              client_version: "2.1.0",
-              connected_at: now - 60_000,
-              last_seen_at: now - 1000,
-              calls: 3,
-              errors: 1,
-              ended: false,
-              status: {
-                message: "Checking orders",
-                done: 2,
-                total: 5,
-                profile_id: null,
-                updated_at: now - 2000,
-              },
-            },
-          ],
-          activity: [
-            {
-              id: 9100,
-              at: now - 3000,
-              session_id: "ui-s1",
-              tool: "navigate",
-              profile_id: profile.id,
-              profile_count: null,
-              ok: true,
-              error_code: null,
-              duration_ms: 420,
-              detail: "shop.example.com",
-            },
-            {
-              id: 9101,
-              at: now - 2500,
-              session_id: "ui-s1",
-              tool: "click_locator",
-              profile_id: profile.id,
-              profile_count: null,
-              ok: false,
-              error_code: "LOCATOR_NO_MATCH",
-              duration_ms: 90,
-              detail: null,
-            },
-          ],
-          thread: [question, help],
-          holds: [
-            {
-              profile_id: profile.id,
-              since: now - 4000,
-              note: null,
-              request_id: 9002,
-            },
-          ],
-          paused: null,
-          quota: { limit: 2000, used: 240, resets_in_secs: 1200 },
-        });
-        await stubCommand(app, "answer_agent_request", {
-          ...question,
-          state: "answered",
-          answer: "Office",
-          answered_at: now,
-        });
-        await stubCommand(app, "set_app_icon_state", null);
-        await app.invoke("plugin:event|emit", {
-          event: "cloud-auth-changed",
-          payload: null,
-        });
-        await app.invoke("plugin:event|emit", {
-          event: "agent-console-cleared",
-          payload: null,
-        });
+        await stubCommand(app, "get_agent_recipes", [
+          {
+            id: "r1",
+            name: "Check orders",
+            steps: [{ type: "navigate", url: "https://example.com" }],
+          },
+        ]);
+        await stubCommand(app, "list_agent_schedules", [
+          {
+            id: "s1",
+            name: "Hourly check",
+            enabled: true,
+            target: "fleet",
+            recipeId: "r1",
+            profileIds: [profile.id],
+            groupId: null,
+            cadence: "interval",
+            daysMask: 31,
+            runAtMinute: 540,
+            timezone: "UTC",
+            runOnceAt: null,
+            intervalMinutes: 60,
+            nextRunAt: new Date(Date.now() + 3_600_000).toISOString(),
+            lastRunAt: null,
+          },
+        ]);
+        await stubCommand(app, "create_agent_schedule", { id: "s2" });
+        const calls = (command) =>
+          app.execute(
+            "return (window.__donutStubbedCalls ?? []).filter((c) => c.command === arguments[0]).map((c) => c.payload);",
+            [command],
+          );
 
-        // Two open requests reach the rail and the alerts above the Profiles
-        // page before the Agent page is opened.
+        const signIn = async (plan) => {
+          await stubCommand(app, "cloud_get_user", user(plan));
+          await app.invoke("plugin:event|emit", {
+            event: "cloud-auth-changed",
+            payload: null,
+          });
+        };
+
+        // A plan without schedules never reaches the form.
+        await signIn("free");
+        await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
         await app.waitFor(
-          async () => (await painted("agent-rail-badge")) === "2",
-          { description: "the rail badge counts open requests" },
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[data-testid="agent-setup-plan"]'));`,
+            ),
+          { description: "the one plan state" },
         );
-        const alerts = await waitPainted("agent-alerts");
-        assert.match(alerts, /Which shipping address should I use\?/);
-        assert.match(alerts, /Solve the verification on the sign-in page/);
-        assert.match(alerts, new RegExp(en.agent.alerts.helpHint));
-        // The held profile's row carries the hold, with its hand-back.
         assert.equal(
           await app.execute(
-            `return Boolean(document.querySelector('tr[data-profile-id="' + arguments[0] + '"] [data-slot="profile-agent-hold"]'));`,
-            [profile.id],
+            `return !document.querySelector('[data-slot="agent-schedules"]') &&
+             !document.querySelector('[data-testid^="agent-tab-"]');`,
           ),
           true,
+          "no views and no schedules list without the plan",
         );
-        await app.capture("agent-alerts");
-        const waitingLabel = en.rail.agentWaiting.replace("{{count}}", "2");
-        assert.ok(
-          await app.execute(
-            `return Boolean(document.querySelector('[aria-label="' + arguments[0] + '"]'));`,
-            [waitingLabel],
+        await app.clickSelector(`[aria-label="${en.rail.profiles}"]`);
+
+        await signIn("pro");
+        // Turning paid opens the one-time welcome; close it first.
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[role="dialog"]'));`,
+            ),
+          { description: "the paid welcome" },
+        );
+        await dismissSurface(app);
+        await app.waitFor(
+          () =>
+            app.execute(`return !document.querySelector('[role="dialog"]');`),
+          { description: "the welcome closed" },
+        );
+        await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
+        await app.clickSelector('[data-testid="agent-tab-schedules"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-schedule"]')?.innerText ?? null;`,
+            ),
+          { description: "the stored schedule" },
+        );
+        const row = await app.execute(
+          `return document.querySelector('[data-slot="agent-schedule"]').innerText;`,
+        );
+        assert.match(row, /Hourly check/);
+        assert.match(
+          row,
+          new RegExp(
+            en.agent.schedules.summaryInterval.replace("{{minutes}}", "60"),
           ),
-          "the Agent rail item names the waiting requests",
         );
-        // The Donut logo carries the same count, and the app icon gets it.
-        assert.equal(await painted("rail-logo-badge"), "2");
-        const logoLabel = en.appAttention.logoLabel.replace(
-          "{{what}}",
-          en.appAttention.waiting.replace("{{count}}", "2"),
+
+        await app.clickSelector('[data-slot="agent-schedule-new"]');
+        await app.fillSelector("#agent-schedule-name", "Weekday check");
+        await app.clickSelector(`#agent-schedule-profile-${profile.id}`);
+        // A webhook must be https; the form says so and does not save.
+        const saveDisabled = () =>
+          app.execute(
+            `return document.querySelector('[data-slot="agent-schedule-save"]').disabled;`,
+          );
+        await app.fillSelector(
+          "#agent-schedule-webhook",
+          "http://hooks.example.test/donut",
+        );
+        await app.waitFor(saveDisabled, { description: "save refused" });
+        await app.fillSelector(
+          "#agent-schedule-webhook",
+          "https://hooks.example.test/donut",
+        );
+        await app.waitFor(async () => !(await saveDisabled()), {
+          description: "save allowed",
+        });
+        await app.capture("agent-schedule-editor");
+        await app.clickSelector('[data-slot="agent-schedule-save"]');
+        await app.waitFor(
+          async () => (await calls("create_agent_schedule")).length === 1,
+          {
+            description: "the schedule sent to the cloud",
+          },
+        );
+        const [created] = await calls("create_agent_schedule");
+        assert.equal(created.schedule.name, "Weekday check");
+        assert.equal(created.schedule.recipeId, "r1");
+        assert.equal(created.schedule.target, "fleet");
+        assert.deepEqual(created.schedule.profileIds, [profile.id]);
+        assert.equal(created.schedule.cadence, "weekly");
+        assert.equal(
+          created.schedule.daysMask,
+          0b0011111,
+          "Monday to Friday by default",
+        );
+        assert.equal(created.schedule.runAtMinute, 9 * 60);
+        assert.ok(created.schedule.timezone);
+        assert.equal(created.schedule.enabled, true);
+        assert.equal(created.schedule.notifyEmail, true, "email on by default");
+        assert.equal(
+          created.schedule.webhookUrl,
+          "https://hooks.example.test/donut",
+        );
+        assert.equal(
+          created.schedule.intervalMinutes,
+          undefined,
+          "only the weekly fields",
+        );
+
+        // A recipe also runs once on demand: the profile and the place it runs
+        // go to the cloud, which replays it.
+        await stubCommand(app, "run_agent_recipe_now", { id: "replay-1" });
+        await app.clickSelector('[data-testid="agent-tab-recipes"]');
+        await app.clickSelector(
+          `[data-slot="agent-recipe-run"][aria-label="${en.agent.recipes.runAria.replace("{{name}}", "Check orders")}"]`,
+        );
+        await app.clickSelector('[data-slot="agent-recipe-run-profile"]');
+        await app.clickText("Scheduled Profile", { roles: ["option"] });
+        await app.clickSelector('[data-slot="agent-recipe-run-start"]');
+        await app.waitFor(
+          async () => (await calls("run_agent_recipe_now")).length === 1,
+          { description: "the run sent to the cloud" },
+        );
+        const [run] = await calls("run_agent_recipe_now");
+        assert.equal(run.recipeId, "r1");
+        assert.equal(run.profileId, profile.id);
+        assert.equal(run.target, "desktop", "a connected desktop runs it here");
+      },
+      { seedDownloadedBrowser: true },
+    );
+  },
+);
+
+test(
+  "a launcher seat opens the team's profiles but cannot change them, and an owner reads the team's log",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp(
+      "ui-team-roles",
+      async (app) => {
+        const profile = await createUiProfile(app, "Team Profile");
+        const group = await app.invoke("create_profile_group", {
+          name: "Shop",
+        });
+        const calls = (command) =>
+          app.execute(
+            "return (window.__donutStubbedCalls ?? []).filter((c) => c.command === arguments[0]).map((c) => c.payload);",
+            [command],
+          );
+        const user = (teamRole) => ({
+          logged_in_at: new Date().toISOString(),
+          user: {
+            id: "ui-team-seat",
+            email: "seat@example.test",
+            plan: "team",
+            planPeriod: "monthly",
+            subscriptionStatus: "active",
+            profileLimit: 50,
+            cloudProfilesUsed: 0,
+            proxyBandwidthLimitMb: 0,
+            proxyBandwidthUsedMb: 0,
+            proxyBandwidthExtraMb: 0,
+            isPrimaryDevice: true,
+            teamId: "team-1",
+            teamName: "Shop team",
+            teamRole,
+          },
+        });
+        const signIn = async (teamRole) => {
+          await stubCommand(app, "cloud_get_user", user(teamRole));
+          await app.invoke("plugin:event|emit", {
+            event: "cloud-auth-changed",
+            payload: null,
+          });
+        };
+        // A paid seat opens the one-time welcome; close it when it comes.
+        const closeWelcome = async () => {
+          const opened = await app
+            .waitFor(
+              () =>
+                app.execute(
+                  `return Boolean(document.querySelector('[role="dialog"]'));`,
+                ),
+              { timeoutMs: 4000, description: "the paid welcome" },
+            )
+            .catch(() => false);
+          if (!opened) return;
+          await dismissSurface(app);
+          await app.waitFor(
+            () =>
+              app.execute(`return !document.querySelector('[role="dialog"]');`),
+            { description: "the welcome closed" },
+          );
+        };
+
+        const launcherSeat = path.join(app.root, "donut", "e2e-team-read-only");
+        await writeFile(launcherSeat, "");
+        await signIn("launcher");
+        await closeWelcome();
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-testid="team-read-only-notice"]')?.innerText ?? null;`,
+            ),
+          { description: "the launcher notice" },
         );
         assert.equal(
           await app.execute(
-            `return document.querySelector('[data-slot="rail-logo"]').getAttribute("aria-label");`,
+            `return Boolean(document.querySelector('[data-tip-anchor="new-profile"]'));`,
           ),
-          logoLabel,
+          false,
+          "a launcher is not offered a new profile",
         );
+        await app.capture("team-launcher-profiles");
+
+        // The app refuses the edit itself; the profile stays as the team set it.
+        assert.match(
+          await app.invokeError("rename_profile", {
+            profileId: profile.id,
+            newName: "Renamed by a launcher",
+          }),
+          /"code":"TEAM_ROLE_READ_ONLY"/,
+        );
+        assert.match(
+          await app.invokeError("create_profile_group", { name: "Blocked" }),
+          /"code":"TEAM_ROLE_READ_ONLY"/,
+        );
+        const profiles = await app.invoke("list_browser_profiles");
+        assert.equal(
+          profiles.find((p) => p.id === profile.id)?.name,
+          "Team Profile",
+        );
+
+        await stubCommand(app, "list_team_activity", {
+          items: [
+            {
+              id: 3,
+              at: new Date().toISOString(),
+              actor: {
+                userId: "u-admin",
+                email: "admin@example.test",
+                kind: "desktop",
+              },
+              action: "profile.update",
+              target: { type: "profile", id: profile.id, name: null },
+              detail: { fields: ["tags", "dns_server"] },
+              source: "client",
+            },
+            {
+              id: 2,
+              at: new Date(Date.now() - 60_000).toISOString(),
+              actor: {
+                userId: "u-launcher",
+                email: "launcher@example.test",
+                kind: "desktop",
+              },
+              action: "profile.launch",
+              target: { type: "profile", id: profile.id, name: null },
+              detail: null,
+              source: "server",
+            },
+            {
+              id: 1,
+              at: new Date(Date.now() - 120_000).toISOString(),
+              actor: {
+                userId: "u-launcher",
+                email: "launcher@example.test",
+                kind: "web",
+              },
+              action: "member.join",
+              target: { type: "member", id: "u-launcher", name: null },
+              detail: null,
+              source: "server",
+            },
+          ],
+          nextCursor: null,
+        });
+        await rm(launcherSeat);
+        await stubCommand(app, "list_team_members", [
+          {
+            userId: "ui-team-seat",
+            email: "seat@example.test",
+            role: "owner",
+            groupAccess: null,
+          },
+          {
+            userId: "u-admin",
+            email: "admin@example.test",
+            role: "admin",
+            groupAccess: null,
+          },
+          {
+            userId: "u-launcher",
+            email: "launcher@example.test",
+            role: "launcher",
+            groupAccess: null,
+          },
+        ]);
+        await signIn("owner");
+        await closeWelcome();
+        await app.clickSelector(`[aria-label="${en.rail.account}"]`);
+        await app.clickText(en.account.tabs.teamActivity, { roles: ["tab"] });
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-testid="team-activity"] li').length === 3;`,
+            ),
+          { description: "the team's log" },
+        );
+        const rows = await app.execute(
+          `return [...document.querySelectorAll('[data-testid="team-activity"] li')].map((row) => row.innerText);`,
+        );
+        // An id in the log reads as the name this computer has for it.
+        assert.match(
+          rows[0],
+          new RegExp(
+            en.teamActivity.actions.profileUpdate.replace(
+              "{{target}}",
+              "Team Profile",
+            ),
+          ),
+        );
+        assert.match(rows[0], new RegExp(en.teamActivity.fields.dnsServer));
+        assert.match(rows[0], new RegExp(en.teamActivity.via.desktop));
+        assert.match(
+          rows[1],
+          new RegExp(
+            en.teamActivity.actions.profileLaunch.replace(
+              "{{target}}",
+              "Team Profile",
+            ),
+          ),
+        );
+        assert.match(rows[2], new RegExp(en.teamActivity.actions.memberJoin));
+        await app.capture("team-activity-log");
+
+        // A filter reads the log again, narrowed in the cloud.
+        await app.clickSelector('[data-testid="team-activity-member"]');
+        await app.clickText("launcher@example.test", { roles: ["option"] });
+        await app.waitFor(
+          async () =>
+            (await calls("list_team_activity")).some(
+              (payload) => payload?.filter?.actorUserId === "u-launcher",
+            ),
+          { description: "the log read for one member" },
+        );
+
+        // The export saves what the filters show.
+        await stubCommand(app, "plugin:dialog|save", "/tmp/team-activity.csv");
+        await stubCommand(app, "export_team_activity_csv", 3);
+        await app.clickSelector('[data-testid="team-activity-export"]');
+        await app.waitFor(
+          async () => (await calls("export_team_activity_csv")).length === 1,
+          { description: "the CSV export" },
+        );
+        const [exported] = await calls("export_team_activity_csv");
+        assert.equal(exported.path, "/tmp/team-activity.csv");
+        assert.equal(exported.filter.actorUserId, "u-launcher");
+
+        // Access by group: the owner limits the launcher to one group.
+        await app.clickText(en.account.tabs.teamAccess, { roles: ["tab"] });
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-testid="team-access"] li').length === 3;`,
+            ),
+          { description: "the team's members" },
+        );
+        assert.equal(
+          await app.execute(
+            `return document.querySelectorAll('[data-member="ui-team-seat"] button').length;`,
+          ),
+          0,
+          "the owner is never limited",
+        );
+        await stubCommand(app, "set_team_member_access", {
+          userId: "u-launcher",
+          email: "launcher@example.test",
+          role: "launcher",
+          groupAccess: [group.id],
+        });
+        await app.clickSelector('[data-member="u-launcher"] button');
+        await app.clickSelector('label[for="access-some-u-launcher"]');
+        await app.clickSelector(`#access-u-launcher-${group.id}`);
+        await app.capture("team-access-editor");
+        await app.clickSelector('[data-testid="team-access-save"]');
+        await app.waitFor(
+          async () => (await calls("set_team_member_access")).length === 1,
+          { description: "the access sent to the cloud" },
+        );
+        const [access] = await calls("set_team_member_access");
+        assert.deepEqual(access, { userId: "u-launcher", groups: [group.id] });
         await app.waitFor(
           async () =>
             (
               await app.execute(
-                `return (window.__donutStubbedCalls ?? []).filter((call) => call.command === "set_app_icon_state").map((call) => call.payload.state);`,
+                `return document.querySelector('[data-member="u-launcher"]')?.innerText ?? "";`,
               )
-            ).some((state) => state.count === 2),
-          { description: "the app icon is told two requests wait" },
+            ).includes(en.teamAccess.someGroups_one.replace("{{count}}", "1")),
+          { description: "the new access on the row" },
         );
-        // A click on the logo opens the waiting requests.
-        await app.clickSelector('[data-slot="rail-logo"]');
-        await waitPainted("agent-thread");
-        // The alerts stay above the Agent page too.
-        await waitPainted("agent-request-9001");
-        // The page holds the seeded snapshot now; later reads go to the backend.
-        await app.execute(
-          `delete window.__donutStubs.get_agent_console; delete window.__donutStubs.set_app_icon_state;`,
-        );
-        await app.capture("agent-conversation");
-        // The Conversation tab carries the open-request count after its label.
-        assert.deepEqual(
-          await app.execute(
-            `return [...document.querySelectorAll('[data-testid^="agent-tab-"]')].map((node) => node.textContent.trim().replace(/\\d+$/, ""));`,
-          ),
-          [
-            en.agent.tabs.conversation,
-            en.agent.tabs.profiles,
-            en.agent.tabs.activity,
-            en.agent.tabs.recipes,
-            en.agent.tabs.schedules,
-          ],
-        );
-        assert.match(await painted("agent-quota"), /1[,.\s ]?760/);
-        assert.match(await painted("agent-session-ui-s1"), /Claude Code/);
-        assert.match(await painted("agent-session-ui-s1"), /Checking orders/);
-        assert.match(
-          await painted("agent-request-9001"),
-          /Which shipping address should I use\?/,
-        );
-        assert.match(
-          await painted("agent-request-9002"),
-          /Solve the verification on the sign-in page/,
-        );
-        assert.equal(
-          await app.execute(
-            `return document.querySelectorAll('[data-testid="agent-request-9001"] [data-testid="agent-choice"]').length;`,
-          ),
-          2,
-        );
+        await dismissSurface(app);
+      },
+      { seedDownloadedBrowser: true },
+    );
+  },
+);
 
-        // A suggested answer is one click, and the card leaves the list.
-        await app.clickText("Office", { roles: ["button"] });
-        await absent("agent-request-9001");
-        const answered = await app.execute(
-          `return (window.__donutStubbedCalls ?? []).filter((c) => c.command === "answer_agent_request").map((c) => c.payload);`,
-        );
-        assert.deepEqual(answered, [{ requestId: 9001, answer: "Office" }]);
+test(
+  "the agent page guides setup, then shows agents, requests, notes, take-overs and the pause live",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp(
+      "ui-agent",
+      async (app) => {
+        await app.waitForText("No profiles yet");
+        const painted = (testId) =>
+          app.execute(
+            `const el = document.querySelector('[data-testid="' + arguments[0] + '"]');
+         if (!el) return null;
+         const rect = el.getBoundingClientRect();
+         const style = getComputedStyle(el);
+         return rect.width > 0 && rect.height > 0 && Number(style.opacity) === 1 && style.visibility === "visible"
+           ? el.innerText.trim()
+           : null;`,
+            [testId],
+          );
+        const waitPainted = (testId) =>
+          app.waitFor(() => painted(testId), { description: testId });
+        const absent = (testId) =>
+          app.waitFor(
+            () =>
+              app.execute(
+                `return !document.querySelector('[data-testid="' + arguments[0] + '"]');`,
+                [testId],
+              ),
+            { description: `${testId} gone` },
+          );
 
-        // Real backend events update the open page: a note, then the pause.
-        await app.invoke("send_agent_note", {
-          text: "Use the EU shipping profile today",
-        });
-        await app.waitFor(
-          async () =>
-            ((await painted("agent-thread")) ?? "").includes(
-              "Use the EU shipping profile today",
-            ),
-          { description: "the note in the thread" },
-        );
-        await app.invoke("set_agents_paused", {
-          paused: true,
-          note: "Changing proxies",
-        });
-        assert.match(
-          await waitPainted("agent-paused-banner"),
-          /Changing proxies/,
-        );
-        await app.clickSelector('[data-testid="agent-resume"]');
-        await absent("agent-paused-banner");
-        assert.equal((await app.invoke("get_agent_console")).paused, null);
+        // Signed out, the page says what is missing instead of showing controls.
+        await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
+        const signedOut = await waitPainted("agent-setup-signed-out");
+        assert.match(signedOut, new RegExp(en.agent.setup.signedOutTitle));
+        assert.equal(await painted("agent-pause-switch"), null);
+        // Leaving the page unmounts it, so the next visit reads the stubs below.
+        await app.clickSelector(`[aria-label="${en.rail.profiles}"]`);
+        await absent("agent-page");
 
-        // Profiles: the agent's profile is listed with its last error, and the
-        // person can take it over and hand it back.
-        await app.clickSelector('[data-testid="agent-tab-profiles"]');
-        const row = await waitPainted(`agent-profile-${profile.id}`);
-        assert.match(row, /Agent UI Profile/);
-        assert.match(row, /LOCATOR_NO_MATCH/);
-        assert.deepEqual(
-          await offCenterSelectionControls(
-            app,
-            '[data-testid="agent-profiles"]',
-          ),
-          [],
-        );
-        await app.clickSelector(
-          `[data-testid="agent-profile-${profile.id}"] [data-testid="agent-take-over"]`,
-        );
-        await app.fillSelector(
-          '[data-testid="agent-take-over-note"]',
-          "Fixing the address",
-        );
-        await app.clickSelector('[data-testid="agent-take-over-confirm"]');
-        await app.waitFor(
-          async () =>
-            (await app.invoke("get_agent_console")).holds.some(
-              (hold) =>
-                hold.profile_id === profile.id &&
-                hold.note === "Fixing the address",
-            ),
-          { description: "the take-over reached the backend" },
-        );
-        // A take-over shows above every page until it is handed back.
-        assert.match(
-          await waitPainted(`agent-hold-${profile.id}`),
-          /Fixing the address/,
-        );
-        await app.waitFor(
-          () =>
-            app.execute(
-              `return Boolean(document.querySelector('[data-testid="agent-profile-' + arguments[0] + '"] [data-testid="agent-hand-back"]'));`,
+        const profile = await createUiProfile(app, "Agent UI Profile");
+        const now = Date.now();
+        try {
+          await stubCommand(app, "cloud_get_user", {
+            logged_in_at: new Date().toISOString(),
+            user: {
+              id: "ui-agent",
+              email: "agent@example.test",
+              plan: "pro",
+              planPeriod: "monthly",
+              subscriptionStatus: "active",
+              profileLimit: 50,
+              cloudProfilesUsed: 0,
+              proxyBandwidthLimitMb: 0,
+              proxyBandwidthUsedMb: 0,
+              proxyBandwidthExtraMb: 0,
+              isPrimaryDevice: true,
+            },
+          });
+          await stubCommand(app, "get_mcp_remote_status", {
+            enabled: true,
+            connected: true,
+            instanceId: "ui-agent-instance",
+            lastError: null,
+          });
+          const base = {
+            session_id: "ui-s1",
+            profile_id: null,
+            choices: [],
+            answer: null,
+            answered_at: null,
+            delivered_to: [],
+            done: null,
+            total: null,
+          };
+          const question = {
+            ...base,
+            id: 9001,
+            at: now - 5000,
+            kind: "question",
+            text: "Which shipping address should I use?",
+            choices: ["Home", "Office"],
+            state: "open",
+          };
+          const help = {
+            ...base,
+            id: 9002,
+            at: now - 4000,
+            kind: "help",
+            text: "Solve the verification on the sign-in page",
+            profile_id: profile.id,
+            state: "open",
+          };
+          await stubCommand(app, "get_agent_console", {
+            sessions: [
+              {
+                session_id: "ui-s1",
+                client_name: "Claude Code",
+                client_version: "2.1.0",
+                connected_at: now - 60_000,
+                last_seen_at: now - 1000,
+                calls: 3,
+                errors: 1,
+                ended: false,
+                status: {
+                  message: "Checking orders",
+                  done: 2,
+                  total: 5,
+                  profile_id: null,
+                  updated_at: now - 2000,
+                },
+              },
+            ],
+            activity: [
+              {
+                id: 9100,
+                at: now - 3000,
+                session_id: "ui-s1",
+                tool: "navigate",
+                profile_id: profile.id,
+                profile_count: null,
+                ok: true,
+                error_code: null,
+                duration_ms: 420,
+                detail: "shop.example.com",
+              },
+              {
+                id: 9101,
+                at: now - 2500,
+                session_id: "ui-s1",
+                tool: "click_locator",
+                profile_id: profile.id,
+                profile_count: null,
+                ok: false,
+                error_code: "LOCATOR_NO_MATCH",
+                duration_ms: 90,
+                detail: null,
+              },
+            ],
+            thread: [question, help],
+            holds: [
+              {
+                profile_id: profile.id,
+                since: now - 4000,
+                note: null,
+                request_id: 9002,
+              },
+            ],
+            paused: null,
+            quota: { limit: 2000, used: 240, resets_in_secs: 1200 },
+          });
+          await stubCommand(app, "answer_agent_request", {
+            ...question,
+            state: "answered",
+            answer: "Office",
+            answered_at: now,
+          });
+          await stubCommand(app, "set_app_icon_state", null);
+          await app.invoke("plugin:event|emit", {
+            event: "cloud-auth-changed",
+            payload: null,
+          });
+          await app.invoke("plugin:event|emit", {
+            event: "agent-console-cleared",
+            payload: null,
+          });
+
+          // Two open requests reach the rail and the alerts above the Profiles
+          // page before the Agent page is opened.
+          await app.waitFor(
+            async () => (await painted("agent-rail-badge")) === "2",
+            { description: "the rail badge counts open requests" },
+          );
+          const alerts = await waitPainted("agent-alerts");
+          assert.match(alerts, /Which shipping address should I use\?/);
+          assert.match(alerts, /Solve the verification on the sign-in page/);
+          assert.match(alerts, new RegExp(en.agent.alerts.helpHint));
+          // The held profile's row carries the hold, with its hand-back.
+          assert.equal(
+            await app.execute(
+              `return Boolean(document.querySelector('tr[data-profile-id="' + arguments[0] + '"] [data-slot="profile-agent-hold"]'));`,
               [profile.id],
             ),
-          { description: "the row offers hand back" },
-        );
-        await app.clickSelector(
-          `[data-testid="agent-profile-${profile.id}"] [data-testid="agent-hand-back"]`,
-        );
-        await app.clickSelector('[data-testid="agent-hand-back-confirm"]');
-        await app.waitFor(
-          async () =>
-            (await app.invoke("get_agent_console")).holds.length === 0,
-          { description: "the hand-back reached the backend" },
-        );
-        await absent(`agent-hold-${profile.id}`);
-
-        await app.clickSelector('[data-testid="agent-tab-activity"]');
-        const activity = await waitPainted("agent-activity-list");
-        assert.match(activity, /shop\.example\.com/);
-        assert.match(activity, /LOCATOR_NO_MATCH/);
-        await app.capture("agent-page");
-        await dismissSurface(app);
-
-        // The palette reaches the same page.
-        const modifier =
-          process.platform === "darwin" ? { meta: true } : { ctrl: true };
-        await app.pressShortcut({ key: "k", ...modifier });
-        await app.waitFor(
-          () =>
-            app.execute(
-              `return Boolean(document.querySelector("[cmdk-input]"));`,
+            true,
+          );
+          await app.capture("agent-alerts");
+          const waitingLabel = en.rail.agentWaiting.replace("{{count}}", "2");
+          assert.ok(
+            await app.execute(
+              `return Boolean(document.querySelector('[aria-label="' + arguments[0] + '"]'));`,
+              [waitingLabel],
             ),
-          { description: "command palette" },
-        );
-        const input = await app.session.findCss("[cmdk-input]");
-        await app.session.sendKeys(input, en.shortcuts.goAgent);
-        await app.clickText(en.shortcuts.goAgent, {
-          exact: false,
-          roles: ["option", "button", "menuitem"],
-        });
-        await waitPainted("agent-page");
-        await dismissSurface(app);
-      } finally {
-        await restoreStubs(app);
-      }
-    },
-    { settings: { paid_welcome_seen_for: ["ui-agent"] } },
-  );
-});
+            "the Agent rail item names the waiting requests",
+          );
+          // The Donut logo carries the same count, and the app icon gets it.
+          assert.equal(await painted("rail-logo-badge"), "2");
+          const logoLabel = en.appAttention.logoLabel.replace(
+            "{{what}}",
+            en.appAttention.waiting.replace("{{count}}", "2"),
+          );
+          assert.equal(
+            await app.execute(
+              `return document.querySelector('[data-slot="rail-logo"]').getAttribute("aria-label");`,
+            ),
+            logoLabel,
+          );
+          await app.waitFor(
+            async () =>
+              (
+                await app.execute(
+                  `return (window.__donutStubbedCalls ?? []).filter((call) => call.command === "set_app_icon_state").map((call) => call.payload.state);`,
+                )
+              ).some((state) => state.count === 2),
+            { description: "the app icon is told two requests wait" },
+          );
+          // A click on the logo opens the waiting requests.
+          await app.clickSelector('[data-slot="rail-logo"]');
+          await waitPainted("agent-thread");
+          // The alerts stay above the Agent page too.
+          await waitPainted("agent-request-9001");
+          // The page holds the seeded snapshot now; later reads go to the backend.
+          await app.execute(
+            `delete window.__donutStubs.get_agent_console; delete window.__donutStubs.set_app_icon_state;`,
+          );
+          await app.capture("agent-conversation");
+          // The Conversation tab carries the open-request count after its label.
+          assert.deepEqual(
+            await app.execute(
+              `return [...document.querySelectorAll('[data-testid^="agent-tab-"]')].map((node) => node.textContent.trim().replace(/\\d+$/, ""));`,
+            ),
+            [
+              en.agent.tabs.conversation,
+              en.agent.tabs.profiles,
+              en.agent.tabs.activity,
+              en.agent.tabs.recipes,
+              en.agent.tabs.schedules,
+            ],
+          );
+          assert.match(await painted("agent-quota"), /1[,.\s ]?760/);
+          assert.match(await painted("agent-session-ui-s1"), /Claude Code/);
+          assert.match(await painted("agent-session-ui-s1"), /Checking orders/);
+          assert.match(
+            await painted("agent-request-9001"),
+            /Which shipping address should I use\?/,
+          );
+          assert.match(
+            await painted("agent-request-9002"),
+            /Solve the verification on the sign-in page/,
+          );
+          assert.equal(
+            await app.execute(
+              `return document.querySelectorAll('[data-testid="agent-request-9001"] [data-testid="agent-choice"]').length;`,
+            ),
+            2,
+          );
+
+          // A suggested answer is one click, and the card leaves the list.
+          await app.clickText("Office", { roles: ["button"] });
+          await absent("agent-request-9001");
+          const answered = await app.execute(
+            `return (window.__donutStubbedCalls ?? []).filter((c) => c.command === "answer_agent_request").map((c) => c.payload);`,
+          );
+          assert.deepEqual(answered, [{ requestId: 9001, answer: "Office" }]);
+
+          // Real backend events update the open page: a note, then the pause.
+          await app.invoke("send_agent_note", {
+            text: "Use the EU shipping profile today",
+          });
+          await app.waitFor(
+            async () =>
+              ((await painted("agent-thread")) ?? "").includes(
+                "Use the EU shipping profile today",
+              ),
+            { description: "the note in the thread" },
+          );
+          await app.invoke("set_agents_paused", {
+            paused: true,
+            note: "Changing proxies",
+          });
+          assert.match(
+            await waitPainted("agent-paused-banner"),
+            /Changing proxies/,
+          );
+          await app.clickSelector('[data-testid="agent-resume"]');
+          await absent("agent-paused-banner");
+          assert.equal((await app.invoke("get_agent_console")).paused, null);
+
+          // Profiles: the agent's profile is listed with its last error, and the
+          // person can take it over and hand it back.
+          await app.clickSelector('[data-testid="agent-tab-profiles"]');
+          const row = await waitPainted(`agent-profile-${profile.id}`);
+          assert.match(row, /Agent UI Profile/);
+          assert.match(row, /LOCATOR_NO_MATCH/);
+          assert.deepEqual(
+            await offCenterSelectionControls(
+              app,
+              '[data-testid="agent-profiles"]',
+            ),
+            [],
+          );
+          await app.clickSelector(
+            `[data-testid="agent-profile-${profile.id}"] [data-testid="agent-take-over"]`,
+          );
+          await app.fillSelector(
+            '[data-testid="agent-take-over-note"]',
+            "Fixing the address",
+          );
+          await app.clickSelector('[data-testid="agent-take-over-confirm"]');
+          await app.waitFor(
+            async () =>
+              (await app.invoke("get_agent_console")).holds.some(
+                (hold) =>
+                  hold.profile_id === profile.id &&
+                  hold.note === "Fixing the address",
+              ),
+            { description: "the take-over reached the backend" },
+          );
+          // A take-over shows above every page until it is handed back.
+          assert.match(
+            await waitPainted(`agent-hold-${profile.id}`),
+            /Fixing the address/,
+          );
+          await app.waitFor(
+            () =>
+              app.execute(
+                `return Boolean(document.querySelector('[data-testid="agent-profile-' + arguments[0] + '"] [data-testid="agent-hand-back"]'));`,
+                [profile.id],
+              ),
+            { description: "the row offers hand back" },
+          );
+          await app.clickSelector(
+            `[data-testid="agent-profile-${profile.id}"] [data-testid="agent-hand-back"]`,
+          );
+          await app.clickSelector('[data-testid="agent-hand-back-confirm"]');
+          await app.waitFor(
+            async () =>
+              (await app.invoke("get_agent_console")).holds.length === 0,
+            { description: "the hand-back reached the backend" },
+          );
+          await absent(`agent-hold-${profile.id}`);
+
+          await app.clickSelector('[data-testid="agent-tab-activity"]');
+          const activity = await waitPainted("agent-activity-list");
+          assert.match(activity, /shop\.example\.com/);
+          assert.match(activity, /LOCATOR_NO_MATCH/);
+          await app.capture("agent-page");
+          await dismissSurface(app);
+
+          // The palette reaches the same page.
+          const modifier =
+            process.platform === "darwin" ? { meta: true } : { ctrl: true };
+          await app.pressShortcut({ key: "k", ...modifier });
+          await app.waitFor(
+            () =>
+              app.execute(
+                `return Boolean(document.querySelector("[cmdk-input]"));`,
+              ),
+            { description: "command palette" },
+          );
+          const input = await app.session.findCss("[cmdk-input]");
+          await app.session.sendKeys(input, en.shortcuts.goAgent);
+          await app.clickText(en.shortcuts.goAgent, {
+            exact: false,
+            roles: ["option", "button", "menuitem"],
+          });
+          await waitPainted("agent-page");
+          await dismissSurface(app);
+        } finally {
+          await restoreStubs(app);
+        }
+      },
+      { settings: { paid_welcome_seen_for: ["ui-agent"] } },
+    );
+  },
+);
 
 async function createUiProfile(app, name) {
   return app.invoke("create_browser_profile_new", {
@@ -8135,93 +8156,102 @@ test("a Pro user's fingerprint tab shows the device, and says why when it cannot
 });
 
 test("a languages edit typed one key at a time is kept and saved", async () => {
-  await withApp("ui-fingerprint-languages", async (app) => {
-    const created = await createUiProfile(app, "Languages Device");
-    const file = path.join(
-      app.dataRoot,
-      "data",
-      "profiles",
-      created.id,
-      "metadata.json",
-    );
-    const stored = JSON.parse(await readFile(file, "utf8"));
-    stored.version = "154.0.8037.57";
-    delete stored.wayfern_config.fingerprint;
-    stored.wayfern_config.identity_id = "6f9619ff-8b86-4d01-b42d-00c04fc964ff";
-    await writeFile(file, JSON.stringify(stored));
-    await app.restart();
-    await app.waitForText("Languages Device");
-    const device = {
-      userAgent: "Mozilla/5.0 (Macintosh) E2E/1.0",
-      platform: "MacIntel",
-      language: "en-US",
-      languages: ["en-US", "uk-UA", "uk", "ru"],
-    };
-    try {
-      await stubCommand(app, "get_profile_fingerprint", JSON.stringify(device));
-      await stubCommand(app, "cloud_get_user", {
-        logged_in_at: "2020-01-01T00:00:00Z",
-        user: {
-          id: "languages-pro",
-          email: "languages@example.test",
-          plan: "pro",
-          planPeriod: "monthly",
-          subscriptionStatus: "active",
-          profileLimit: 50,
-          isPrimaryDevice: true,
-        },
-      });
-      await app.invoke("plugin:event|emit", {
-        event: "cloud-auth-changed",
-        payload: null,
-      });
-      await app.clickSelector(
-        `[data-slot="profile-inspect-trigger"][data-profile-id="${created.id}"]`,
+  await withApp(
+    "ui-fingerprint-languages",
+    async (app) => {
+      const created = await createUiProfile(app, "Languages Device");
+      const file = path.join(
+        app.dataRoot,
+        "data",
+        "profiles",
+        created.id,
+        "metadata.json",
       );
-      await app.clickSelector(
-        '[data-slot="profile-info-section"][data-section="fingerprint"]',
-      );
-      const shown = () =>
-        app.execute(
-          `const input = document.querySelector("#languages");
-           return input && !input.matches(":disabled") ? input.value : null;`,
+      const stored = JSON.parse(await readFile(file, "utf8"));
+      stored.version = "154.0.8037.57";
+      delete stored.wayfern_config.fingerprint;
+      stored.wayfern_config.identity_id =
+        "6f9619ff-8b86-4d01-b42d-00c04fc964ff";
+      await writeFile(file, JSON.stringify(stored));
+      await app.restart();
+      await app.waitForText("Languages Device");
+      const device = {
+        userAgent: "Mozilla/5.0 (Macintosh) E2E/1.0",
+        platform: "MacIntel",
+        language: "en-US",
+        languages: ["en-US", "uk-UA", "uk", "ru"],
+      };
+      try {
+        await stubCommand(
+          app,
+          "get_profile_fingerprint",
+          JSON.stringify(device),
         );
-      await app.waitFor(
-        async () => (await shown()) === JSON.stringify(device.languages),
-        { description: "the device's languages in the field" },
-      );
+        await stubCommand(app, "cloud_get_user", {
+          logged_in_at: "2020-01-01T00:00:00Z",
+          user: {
+            id: "languages-pro",
+            email: "languages@example.test",
+            plan: "pro",
+            planPeriod: "monthly",
+            subscriptionStatus: "active",
+            profileLimit: 50,
+            isPrimaryDevice: true,
+          },
+        });
+        await app.invoke("plugin:event|emit", {
+          event: "cloud-auth-changed",
+          payload: null,
+        });
+        await app.clickSelector(
+          `[data-slot="profile-inspect-trigger"][data-profile-id="${created.id}"]`,
+        );
+        await app.clickSelector(
+          '[data-slot="profile-info-section"][data-section="fingerprint"]',
+        );
+        const shown = () =>
+          app.execute(
+            `const input = document.querySelector("#languages");
+           return input && !input.matches(":disabled") ? input.value : null;`,
+          );
+        await app.waitFor(
+          async () => (await shown()) === JSON.stringify(device.languages),
+          { description: "the device's languages in the field" },
+        );
 
-      // Deleting the three other languages from the end, one key at a time as
-      // a person does: every text between the first and the last key is a
-      // list that does not parse, and the field must keep each one.
-      const field = await app.execute(
-        `return document.querySelector("#languages");`,
-      );
-      const removed = ',"uk-UA","uk","ru"]';
-      await app.session.sendKeys(field, "\uE003".repeat(removed.length));
-      assert.equal(await shown(), '["en-US"');
-      await app.session.sendKeys(field, "]");
-      assert.equal(await shown(), '["en-US"]');
+        // Deleting the three other languages from the end, one key at a time as
+        // a person does: every text between the first and the last key is a
+        // list that does not parse, and the field must keep each one.
+        const field = await app.execute(
+          `return document.querySelector("#languages");`,
+        );
+        const removed = ',"uk-UA","uk","ru"]';
+        await app.session.sendKeys(field, "\uE003".repeat(removed.length));
+        assert.equal(await shown(), '["en-US"');
+        await app.session.sendKeys(field, "]");
+        assert.equal(await shown(), '["en-US"]');
 
-      await app.clickText(en.common.buttons.save, { exact: true });
-      await app.waitFor(
-        async () => {
-          const [profile] = await app.invoke("list_browser_profiles");
-          const edits = profile.wayfern_config.identity_overrides;
-          return edits && JSON.parse(edits).languages?.join() === "en-US";
-        },
-        { description: "the saved languages edit" },
-      );
-      const [saved] = await app.invoke("list_browser_profiles");
-      assert.deepEqual(JSON.parse(saved.wayfern_config.identity_overrides), {
-        languages: ["en-US"],
-      });
-      assert.equal(await shown(), '["en-US"]');
-      await app.capture("fingerprint-languages-saved");
-    } finally {
-      await restoreStubs(app);
-    }
-  });
+        await app.clickText(en.common.buttons.save, { exact: true });
+        await app.waitFor(
+          async () => {
+            const [profile] = await app.invoke("list_browser_profiles");
+            const edits = profile.wayfern_config.identity_overrides;
+            return edits && JSON.parse(edits).languages?.join() === "en-US";
+          },
+          { description: "the saved languages edit" },
+        );
+        const [saved] = await app.invoke("list_browser_profiles");
+        assert.deepEqual(JSON.parse(saved.wayfern_config.identity_overrides), {
+          languages: ["en-US"],
+        });
+        assert.equal(await shown(), '["en-US"]');
+        await app.capture("fingerprint-languages-saved");
+      } finally {
+        await restoreStubs(app);
+      }
+    },
+    { extraEnv: { WAYFERN_TEST_TOKEN: "e2e-local-languages" } },
+  );
 });
 
 test("Pro users can edit and save launch arguments in each profile", async () => {
@@ -8239,12 +8269,22 @@ test("Pro users can edit and save launch arguments in each profile", async () =>
         );
         await app.waitForText(en.fingerprint.launchArgs);
       };
-      await openEditor();
+      // Without the vendor's plan the section is absent, not shown locked.
+      await app.clickSelector(
+        `[data-slot="profile-inspect-trigger"][data-profile-id="${profile.id}"]`,
+      );
+      await app.waitFor(
+        () =>
+          app.execute(
+            `return Boolean(document.querySelector('[data-slot="profile-info-section"][data-section="network"]'));`,
+          ),
+        { description: "the profile's sections" },
+      );
       assert.equal(
         await app.execute(
-          'return document.querySelector("#wayfern-launch-args").disabled;',
+          `return document.querySelector('[data-slot="profile-info-section"][data-section="fingerprint"]');`,
         ),
-        true,
+        null,
       );
       await app.clickSelector('[data-slot="profile-info-close"]');
       try {
@@ -8501,266 +8541,274 @@ function feedbackMessage(app) {
   );
 }
 
-test("feedback goes from the More menu to the team, with the logs the person previewed", async () => {
-  const capture = await feedbackCaptureServer();
-  try {
-    await withApp(
-      "ui-feedback",
-      async (app) => {
-        // Refused before anything leaves the machine.
-        assert.match(
-          await app.invokeError("send_feedback", {
-            kind: "bug",
-            message: "   ",
-            includeLogs: false,
-            email: null,
-            locale: "en",
-          }),
-          /FEEDBACK_MESSAGE_EMPTY/,
-        );
-        assert.match(
-          await app.invokeError("send_feedback", {
-            kind: "idea",
-            message: "More themes",
-            includeLogs: false,
-            email: "not-an-address",
-            locale: "en",
-          }),
-          /FEEDBACK_EMAIL_INVALID/,
-        );
-        assert.match(
-          await app.invokeError("send_feedback", {
-            kind: "bug",
-            message: "Hangs",
-            includeLogs: false,
-            email: null,
-            locale: "en",
-            profileId: "00000000-0000-4000-8000-000000000000",
-          }),
-          /PROFILE_NOT_FOUND/,
-        );
-        assert.equal(capture.received.length, 0);
-        await app.waitFor(
-          async () =>
-            (await app.invoke("preview_feedback_logs")).includes(
-              "JFT Browser started",
-            ),
-          { description: "this session's log in the excerpt" },
-        );
+test(
+  "feedback goes from the More menu to the team, with the logs the person previewed",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    const capture = await feedbackCaptureServer();
+    try {
+      await withApp(
+        "ui-feedback",
+        async (app) => {
+          // Refused before anything leaves the machine.
+          assert.match(
+            await app.invokeError("send_feedback", {
+              kind: "bug",
+              message: "   ",
+              includeLogs: false,
+              email: null,
+              locale: "en",
+            }),
+            /FEEDBACK_MESSAGE_EMPTY/,
+          );
+          assert.match(
+            await app.invokeError("send_feedback", {
+              kind: "idea",
+              message: "More themes",
+              includeLogs: false,
+              email: "not-an-address",
+              locale: "en",
+            }),
+            /FEEDBACK_EMAIL_INVALID/,
+          );
+          assert.match(
+            await app.invokeError("send_feedback", {
+              kind: "bug",
+              message: "Hangs",
+              includeLogs: false,
+              email: null,
+              locale: "en",
+              profileId: "00000000-0000-4000-8000-000000000000",
+            }),
+            /PROFILE_NOT_FOUND/,
+          );
+          assert.equal(capture.received.length, 0);
+          await app.waitFor(
+            async () =>
+              (await app.invoke("preview_feedback_logs")).includes(
+                "JFT Browser started",
+              ),
+            { description: "this session's log in the excerpt" },
+          );
 
-        // Facts lead the excerpt; a profile shows by alias, never by its
-        // name or id, in the facts and in the log lines alike.
-        const profile = await createUiProfile(app, "Secret Shop Account");
-        const excerpt = await app.invoke("preview_feedback_logs");
-        assert.ok(excerpt.startsWith("===== facts =====\n"), excerpt);
-        assert.match(excerpt, /^app=\S+ os=\S+ arch=\S+ install=\S+/m);
-        assert.match(excerpt, /^profile-1 browser=wayfern /m);
-        assert.ok(!excerpt.includes("Secret Shop Account"));
-        assert.ok(!excerpt.includes(profile.id));
+          // Facts lead the excerpt; a profile shows by alias, never by its
+          // name or id, in the facts and in the log lines alike.
+          const profile = await createUiProfile(app, "Secret Shop Account");
+          const excerpt = await app.invoke("preview_feedback_logs");
+          assert.ok(excerpt.startsWith("===== facts =====\n"), excerpt);
+          assert.match(excerpt, /^app=\S+ os=\S+ arch=\S+ install=\S+/m);
+          assert.match(excerpt, /^profile-1 browser=wayfern /m);
+          assert.ok(!excerpt.includes("Secret Shop Account"));
+          assert.ok(!excerpt.includes(profile.id));
 
-        await app.clickSelector(`[aria-label="${en.rail.more.label}"]`);
-        await app.clickSelector('[data-slot="rail-open-feedback"]');
-        await app.waitFor(
-          () =>
-            app.execute(
-              `return Boolean(document.querySelector(arguments[0]));`,
-              [FEEDBACK_DIALOG],
+          await app.clickSelector(`[aria-label="${en.rail.more.label}"]`);
+          await app.clickSelector('[data-slot="rail-open-feedback"]');
+          await app.waitFor(
+            () =>
+              app.execute(
+                `return Boolean(document.querySelector(arguments[0]));`,
+                [FEEDBACK_DIALOG],
+              ),
+            { description: "the feedback dialog" },
+          );
+          assert.equal(
+            await app.execute(`return document.activeElement?.dataset?.slot;`),
+            "feedback-message",
+            "the message box has focus at once",
+          );
+          assert.equal(
+            await app.execute(
+              `return document.querySelector('[data-slot="feedback-send"]').disabled;`,
             ),
-          { description: "the feedback dialog" },
-        );
-        assert.equal(
-          await app.execute(`return document.activeElement?.dataset?.slot;`),
-          "feedback-message",
-          "the message box has focus at once",
-        );
-        assert.equal(
+            true,
+            "nothing to send yet",
+          );
+
+          await app.capture("feedback-open");
+
+          // A bug brings the logs and the agent triage; an idea does not,
+          // until the person decides.
+          assert.equal(await feedbackLogsSwitch(app), "checked");
+          assert.ok(await app.visibleTextIncludes(en.feedback.triage.label));
           await app.execute(
-            `return document.querySelector('[data-slot="feedback-send"]').disabled;`,
-          ),
-          true,
-          "nothing to send yet",
-        );
-
-        await app.capture("feedback-open");
-
-        // A bug brings the logs and the agent triage; an idea does not,
-        // until the person decides.
-        assert.equal(await feedbackLogsSwitch(app), "checked");
-        assert.ok(await app.visibleTextIncludes(en.feedback.triage.label));
-        await app.execute(
-          `window.__copied = [];
+            `window.__copied = [];
            navigator.clipboard.writeText = async (text) => { window.__copied.push(text); };`,
-        );
-        await app.clickSelector('[data-slot="feedback-copy-triage"]');
-        await app.waitForText(en.feedback.triage.copied);
-        const [triagePrompt] = await app.execute(`return window.__copied;`);
-        assert.ok(triagePrompt.includes("/docs/TRIAGE.md"), triagePrompt);
-        assert.ok(triagePrompt.includes("get_diagnostics"), triagePrompt);
-        await app.clickSelector(
-          '[data-slot="feedback-kind"][data-kind="idea"]',
-        );
-        assert.equal(await feedbackLogsSwitch(app), "unchecked");
-        assert.equal(
-          await app.execute(
-            `return Boolean(document.querySelector('[data-slot="feedback-agent-triage"]'));`,
-          ),
-          false,
-          "an idea has no agent triage",
-        );
-        assert.equal(
-          await app.execute(
-            `return document.querySelector('[data-slot="feedback-message"]').placeholder;`,
-          ),
-          en.feedback.kinds.idea.placeholder,
-        );
-        await app.clickSelector('[data-slot="feedback-kind"][data-kind="bug"]');
-        assert.equal(await feedbackLogsSwitch(app), "checked");
-
-        await app.clickSelector('[data-slot="feedback-preview-logs"]');
-        await app.waitFor(
-          () =>
-            app.execute(
-              `return document.querySelector('[data-slot="feedback-logs-preview"]')?.value.includes("JFT Browser started") ?? false;`,
+          );
+          await app.clickSelector('[data-slot="feedback-copy-triage"]');
+          await app.waitForText(en.feedback.triage.copied);
+          const [triagePrompt] = await app.execute(`return window.__copied;`);
+          assert.ok(triagePrompt.includes("/docs/TRIAGE.md"), triagePrompt);
+          assert.ok(triagePrompt.includes("get_diagnostics"), triagePrompt);
+          await app.clickSelector(
+            '[data-slot="feedback-kind"][data-kind="idea"]',
+          );
+          assert.equal(await feedbackLogsSwitch(app), "unchecked");
+          assert.equal(
+            await app.execute(
+              `return Boolean(document.querySelector('[data-slot="feedback-agent-triage"]'));`,
             ),
-          { description: "the log preview" },
-        );
+            false,
+            "an idea has no agent triage",
+          );
+          assert.equal(
+            await app.execute(
+              `return document.querySelector('[data-slot="feedback-message"]').placeholder;`,
+            ),
+            en.feedback.kinds.idea.placeholder,
+          );
+          await app.clickSelector(
+            '[data-slot="feedback-kind"][data-kind="bug"]',
+          );
+          assert.equal(await feedbackLogsSwitch(app), "checked");
 
-        await app.fillSelector(
-          '[data-slot="feedback-message"]',
-          "The proxy check never finishes",
-        );
-        await app.fillSelector(
-          '[data-slot="feedback-email"]',
-          "me@example.com",
-        );
-        // The report may name one profile; only its id leaves the app.
-        assert.equal(
-          await app.execute(
-            `return document.querySelector('#feedback-profile')?.innerText.trim();`,
-          ),
-          en.agent.composer.noProfile,
-        );
-        await app.clickSelector("#feedback-profile");
-        await app.clickSelector(
-          `[data-slot="agent-profile-option"][data-profile-id="${profile.id}"]`,
-        );
-        await app.waitFor(
-          async () =>
-            (await app.execute(
+          await app.clickSelector('[data-slot="feedback-preview-logs"]');
+          await app.waitFor(
+            () =>
+              app.execute(
+                `return document.querySelector('[data-slot="feedback-logs-preview"]')?.value.includes("JFT Browser started") ?? false;`,
+              ),
+            { description: "the log preview" },
+          );
+
+          await app.fillSelector(
+            '[data-slot="feedback-message"]',
+            "The proxy check never finishes",
+          );
+          await app.fillSelector(
+            '[data-slot="feedback-email"]',
+            "me@example.com",
+          );
+          // The report may name one profile; only its id leaves the app.
+          assert.equal(
+            await app.execute(
               `return document.querySelector('#feedback-profile')?.innerText.trim();`,
-            )) === "Secret Shop Account",
-          { description: "the chosen profile on the picker" },
-        );
-        await app.capture("feedback-compose");
-        await app.clickSelector('[data-slot="feedback-send"]');
-        await app.waitFor(
-          () =>
-            app.execute(
-              `return Boolean(document.querySelector('[data-slot="feedback-sent"]'));`,
             ),
-          { description: "the thank-you view" },
-        );
-        assert.ok(await app.visibleTextIncludes(en.feedback.success.title));
-        assert.ok(
-          await app.visibleTextIncludes(
-            en.feedback.success.reply.replace("{{email}}", "me@example.com"),
-          ),
-        );
-        await app.capture("feedback-sent");
+            en.agent.composer.noProfile,
+          );
+          await app.clickSelector("#feedback-profile");
+          await app.clickSelector(
+            `[data-slot="agent-profile-option"][data-profile-id="${profile.id}"]`,
+          );
+          await app.waitFor(
+            async () =>
+              (await app.execute(
+                `return document.querySelector('#feedback-profile')?.innerText.trim();`,
+              )) === "Secret Shop Account",
+            { description: "the chosen profile on the picker" },
+          );
+          await app.capture("feedback-compose");
+          await app.clickSelector('[data-slot="feedback-send"]');
+          await app.waitFor(
+            () =>
+              app.execute(
+                `return Boolean(document.querySelector('[data-slot="feedback-sent"]'));`,
+              ),
+            { description: "the thank-you view" },
+          );
+          assert.ok(await app.visibleTextIncludes(en.feedback.success.title));
+          assert.ok(
+            await app.visibleTextIncludes(
+              en.feedback.success.reply.replace("{{email}}", "me@example.com"),
+            ),
+          );
+          await app.capture("feedback-sent");
 
-        assert.equal(capture.received.length, 1);
-        const [sent] = capture.received;
-        assert.equal(sent.method, "POST");
-        assert.equal(sent.url, "/api/feedback");
-        assert.equal(
-          sent.headers.authorization,
-          undefined,
-          "signed out, so no account",
-        );
-        assert.equal(sent.body.kind, "bug");
-        assert.equal(sent.body.source, "person");
-        assert.equal(sent.body.message, "The proxy check never finishes");
-        assert.equal(sent.body.email, "me@example.com");
-        assert.equal(sent.body.locale, "en");
-        assert.equal(typeof sent.body.appVersion, "string");
-        assert.ok(sent.body.logs.includes("JFT Browser started"));
-        assert.equal(sent.body.profileId, profile.id);
-        assert.ok(!JSON.stringify(sent.body).includes("Secret Shop Account"));
+          assert.equal(capture.received.length, 1);
+          const [sent] = capture.received;
+          assert.equal(sent.method, "POST");
+          assert.equal(sent.url, "/api/feedback");
+          assert.equal(
+            sent.headers.authorization,
+            undefined,
+            "signed out, so no account",
+          );
+          assert.equal(sent.body.kind, "bug");
+          assert.equal(sent.body.source, "person");
+          assert.equal(sent.body.message, "The proxy check never finishes");
+          assert.equal(sent.body.email, "me@example.com");
+          assert.equal(sent.body.locale, "en");
+          assert.equal(typeof sent.body.appVersion, "string");
+          assert.ok(sent.body.logs.includes("JFT Browser started"));
+          assert.equal(sent.body.profileId, profile.id);
+          assert.ok(!JSON.stringify(sent.body).includes("Secret Shop Account"));
 
-        await app.clickSelector('[data-slot="feedback-sent"] button');
-        await app.waitFor(
-          async () =>
-            (await app.execute(
-              `return Boolean(document.querySelector(arguments[0]));`,
-              [FEEDBACK_DIALOG],
-            )) === false,
-          { description: "the dialog closed" },
-        );
-        await app.waitFor(
-          async () =>
-            (await app.invoke("get_app_settings")).feedback_sent_at > 0,
-          { description: "the sent feedback remembered for the tips" },
-        );
+          await app.clickSelector('[data-slot="feedback-sent"] button');
+          await app.waitFor(
+            async () =>
+              (await app.execute(
+                `return Boolean(document.querySelector(arguments[0]));`,
+                [FEEDBACK_DIALOG],
+              )) === false,
+            { description: "the dialog closed" },
+          );
+          await app.waitFor(
+            async () =>
+              (await app.invoke("get_app_settings")).feedback_sent_at > 0,
+            { description: "the sent feedback remembered for the tips" },
+          );
 
-        // The chord opens a fresh dialog: a sent draft does not come back.
-        await app.pressShortcut({ ...MOD, shift: true, key: "f" });
-        await app.waitFor(async () => (await feedbackMessage(app)) === "", {
-          description: "an empty dialog from the keyboard",
-        });
+          // The chord opens a fresh dialog: a sent draft does not come back.
+          await app.pressShortcut({ ...MOD, shift: true, key: "f" });
+          await app.waitFor(async () => (await feedbackMessage(app)) === "", {
+            description: "an empty dialog from the keyboard",
+          });
 
-        // A refusal keeps the draft and says why.
-        capture.respondWith(429);
-        await app.clickSelector(
-          '[data-slot="feedback-kind"][data-kind="idea"]',
-        );
-        await app.fillSelector(
-          '[data-slot="feedback-message"]',
-          "Dark tray icon",
-        );
-        await app.pressShortcut({ ...MOD, key: "\uE007" });
-        await app.waitForText(en.backendErrors.feedbackRateLimited);
-        assert.equal(await feedbackMessage(app), "Dark tray icon");
-        assert.equal(capture.received.length, 2);
-        assert.equal(capture.received[1].body.kind, "idea");
-        assert.equal(
-          capture.received[1].body.profileId,
-          undefined,
-          "a sent draft does not keep its profile",
-        );
-        assert.equal(
-          capture.received[1].body.logs,
-          undefined,
-          "an idea was sent without logs",
-        );
+          // A refusal keeps the draft and says why.
+          capture.respondWith(429);
+          await app.clickSelector(
+            '[data-slot="feedback-kind"][data-kind="idea"]',
+          );
+          await app.fillSelector(
+            '[data-slot="feedback-message"]',
+            "Dark tray icon",
+          );
+          await app.pressShortcut({ ...MOD, key: "\uE007" });
+          await app.waitForText(en.backendErrors.feedbackRateLimited);
+          assert.equal(await feedbackMessage(app), "Dark tray icon");
+          assert.equal(capture.received.length, 2);
+          assert.equal(capture.received[1].body.kind, "idea");
+          assert.equal(
+            capture.received[1].body.profileId,
+            undefined,
+            "a sent draft does not keep its profile",
+          );
+          assert.equal(
+            capture.received[1].body.logs,
+            undefined,
+            "an idea was sent without logs",
+          );
 
-        // Closing keeps the unsent draft. The feedback tip leads back to it.
-        await app.pressShortcut({ key: "Escape" });
-        await app.waitFor(
-          async () =>
-            (await app.execute(
-              `return Boolean(document.querySelector(arguments[0]));`,
-              [FEEDBACK_DIALOG],
-            )) === false,
-          { description: "the dialog closed with a draft" },
-        );
-        await openTipsFromRail(app);
-        await app.clickSelector(
-          '[data-slot="tips-list-item"][data-tip-id="feedback"]',
-        );
-        assert.ok(await app.visibleTextIncludes(en.tips.items.feedback.title));
-        await app.capture("feedback-tip");
-        await app.clickSelector('[data-slot="tip-action"]');
-        await app.waitFor(
-          async () => (await feedbackMessage(app)) === "Dark tray icon",
-          { description: "the draft back in the dialog from the tip" },
-        );
-      },
-      { extraEnv: { DONUT_E2E_FEEDBACK_URL: capture.url } },
-    );
-  } finally {
-    await capture.close();
-  }
-});
+          // Closing keeps the unsent draft. The feedback tip leads back to it.
+          await app.pressShortcut({ key: "Escape" });
+          await app.waitFor(
+            async () =>
+              (await app.execute(
+                `return Boolean(document.querySelector(arguments[0]));`,
+                [FEEDBACK_DIALOG],
+              )) === false,
+            { description: "the dialog closed with a draft" },
+          );
+          await openTipsFromRail(app);
+          await app.clickSelector(
+            '[data-slot="tips-list-item"][data-tip-id="feedback"]',
+          );
+          assert.ok(
+            await app.visibleTextIncludes(en.tips.items.feedback.title),
+          );
+          await app.capture("feedback-tip");
+          await app.clickSelector('[data-slot="tip-action"]');
+          await app.waitFor(
+            async () => (await feedbackMessage(app)) === "Dark tray icon",
+            { description: "the draft back in the dialog from the tip" },
+          );
+        },
+        { extraEnv: { DONUT_E2E_FEEDBACK_URL: capture.url } },
+      );
+    } finally {
+      await capture.close();
+    }
+  },
+);
 
 async function signInAs(app, id, plan, subscriptionStatus, extra = {}) {
   await stubCommand(app, "cloud_get_user", {
@@ -8794,194 +8842,202 @@ function pickedSyncSource(app) {
   );
 }
 
-test("a paid account keeps its own sync server behind one quiet line", async () => {
-  await withApp("ui-account-sync-server", async (app) => {
-    await app.waitForText("No profiles yet");
-    const own = en.account.ownServer;
-    const server = "https://sync.example.test";
-    try {
-      await stubCommand(app, "get_sync_source", {
-        active: "cloud",
-        account_server: null,
-        self_hosted_server: null,
-      });
-      await stubCommand(app, "check_sync_server_connection", {
-        server_reachable: true,
-        storage_ready: true,
-        storage_endpoint: null,
-        storage_reachable: null,
-        storage_error: null,
-        account_url: server,
-      });
-      await stubCommand(app, "set_account_sync_server", {
-        active: "account",
-        account_server: server,
-        self_hosted_server: null,
-      });
-      await stubCommand(app, "set_sync_source", {
-        active: "cloud",
-        account_server: server,
-        self_hosted_server: null,
-      });
-      await stubCommand(app, "restart_sync_service", null);
-      await signInAs(app, "ui-account-sync-server", "solo", "active");
-      // A paid account opens the one-time welcome; close it when it comes.
-      const welcomed = await app
-        .waitFor(
+test(
+  "a paid account keeps its own sync server behind one quiet line",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp("ui-account-sync-server", async (app) => {
+      await app.waitForText("No profiles yet");
+      const own = en.account.ownServer;
+      const server = "https://sync.example.test";
+      try {
+        await stubCommand(app, "get_sync_source", {
+          active: "cloud",
+          account_server: null,
+          self_hosted_server: null,
+        });
+        await stubCommand(app, "check_sync_server_connection", {
+          server_reachable: true,
+          storage_ready: true,
+          storage_endpoint: null,
+          storage_reachable: null,
+          storage_error: null,
+          account_url: server,
+        });
+        await stubCommand(app, "set_account_sync_server", {
+          active: "account",
+          account_server: server,
+          self_hosted_server: null,
+        });
+        await stubCommand(app, "set_sync_source", {
+          active: "cloud",
+          account_server: server,
+          self_hosted_server: null,
+        });
+        await stubCommand(app, "restart_sync_service", null);
+        await signInAs(app, "ui-account-sync-server", "solo", "active");
+        // A paid account opens the one-time welcome; close it when it comes.
+        const welcomed = await app
+          .waitFor(
+            () =>
+              app.execute(
+                `return Boolean(document.querySelector('[role="dialog"]'));`,
+              ),
+            { timeoutMs: 4000, description: "the paid welcome" },
+          )
+          .catch(() => false);
+        if (welcomed) await dismissSurface(app);
+
+        await app.clickSelector(`[aria-label="${en.rail.account}"]`);
+        const line = await app.waitFor(
           () =>
             app.execute(
-              `return Boolean(document.querySelector('[role="dialog"]'));`,
+              `return document.querySelector(arguments[0])?.innerText ?? "";`,
+              [SYNC_SOURCE_LINE],
             ),
-          { timeoutMs: 4000, description: "the paid welcome" },
-        )
-        .catch(() => false);
-      if (welcomed) await dismissSurface(app);
-
-      await app.clickSelector(`[aria-label="${en.rail.account}"]`);
-      const line = await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector(arguments[0])?.innerText ?? "";`,
-            [SYNC_SOURCE_LINE],
+          { description: "the sync server line" },
+        );
+        assert.ok(line.includes(own.label), line);
+        assert.ok(line.includes(own.donutCloud), line);
+        // Signed in, there is no self-hosted tab, and the address form waits
+        // behind Change.
+        assert.equal(
+          await app.execute(
+            `return [...document.querySelectorAll('[role="tab"]')].some((tab) => tab.textContent.trim() === arguments[0]);`,
+            [en.account.tabs.selfHosted],
           ),
-        { description: "the sync server line" },
-      );
-      assert.ok(line.includes(own.label), line);
-      assert.ok(line.includes(own.donutCloud), line);
-      // Signed in, there is no self-hosted tab, and the address form waits
-      // behind Change.
-      assert.equal(
-        await app.execute(
-          `return [...document.querySelectorAll('[role="tab"]')].some((tab) => tab.textContent.trim() === arguments[0]);`,
-          [en.account.tabs.selfHosted],
-        ),
-        false,
-      );
-      assert.equal(
-        await app.execute(
-          `return Boolean(document.querySelector('#account-sync-server-url, #self-hosted-token'));`,
-        ),
-        false,
-      );
-
-      await app.clickTextIn(SYNC_SOURCE_LINE, own.change);
-      await app.fillSelector("#account-sync-server-url", `${server}/`);
-      await app.clickTextIn(
-        SYNC_SOURCE_LINE,
-        en.account.selfHosted.testConnection,
-      );
-      await app.waitForText(own.accountsOn);
-      await app.clickTextIn(SYNC_SOURCE_LINE, en.common.buttons.save);
-      await app.waitForText(
-        own.switched.replace("{{server}}", "sync.example.test"),
-      );
-      await app.waitFor(
-        async () => (await pickedSyncSource(app)) === "sync.example.test",
-        { description: "the own server picked" },
-      );
-      assert.ok(await app.visibleTextIncludes(own.cloudOnly));
-      await app.capture("account-sync-server");
-
-      // Back to Donut cloud in one click; the server stays offered.
-      await app.clickTextIn(SYNC_SOURCE_LINE, own.donutCloud, {
-        roles: ["radio"],
-      });
-      await app.waitFor(
-        async () => (await pickedSyncSource(app)) === own.donutCloud,
-        { description: "Donut cloud picked" },
-      );
-      await app.waitForText(own.backToCloud);
-
-      const calls = await app.execute(
-        `return (window.__donutStubbedCalls ?? []).filter((call) => ["set_account_sync_server", "set_sync_source", "restart_sync_service"].includes(call.command));`,
-      );
-      assert.deepEqual(
-        calls.map((call) => call.command),
-        [
-          "set_account_sync_server",
-          "restart_sync_service",
-          "set_sync_source",
-          "restart_sync_service",
-        ],
-      );
-      assert.equal(calls[0].payload.serverUrl, `${server}/`);
-      assert.equal(calls[2].payload.source, "cloud");
-    } finally {
-      await restoreStubs(app);
-    }
-  });
-});
-
-test("a signed-in free account starts on Donut cloud and may pick a server set up signed out", async () => {
-  await withApp("ui-account-sync-choice", async (app) => {
-    await app.waitForText("No profiles yet");
-    const own = en.account.ownServer;
-    const shared = "https://shared.example.test";
-    try {
-      await stubCommand(app, "get_sync_source", {
-        active: "cloud",
-        account_server: null,
-        self_hosted_server: shared,
-      });
-      await stubCommand(app, "set_sync_source", {
-        active: "self_hosted",
-        account_server: null,
-        self_hosted_server: shared,
-      });
-      await stubCommand(app, "restart_sync_service", null);
-      await signInAs(app, "ui-account-sync-choice", "free", "inactive");
-
-      await app.clickSelector(`[aria-label="${en.rail.account}"]`);
-      await app.waitFor(
-        async () => (await pickedSyncSource(app)) === own.donutCloud,
-        { description: "Donut cloud picked by default" },
-      );
-      // A free account gets no way to add a server.
-      assert.equal(
-        await app.execute(
-          `return [...document.querySelectorAll(arguments[0] + " button")].some((button) => button.textContent.trim() === arguments[1]);`,
-          [SYNC_SOURCE_LINE, own.change],
-        ),
-        false,
-      );
-
-      await app.clickTextIn(SYNC_SOURCE_LINE, "shared.example.test", {
-        roles: ["radio"],
-      });
-      await app.waitFor(
-        async () => (await pickedSyncSource(app)) === "shared.example.test",
-        { description: "the shared-token server picked" },
-      );
-      await app.waitForText(
-        own.switched.replace("{{server}}", "shared.example.test"),
-      );
-      assert.ok(await app.visibleTextIncludes(own.cloudOnly));
-
-      const calls = await app.execute(
-        `return (window.__donutStubbedCalls ?? []).filter((call) => call.command === "set_sync_source");`,
-      );
-      assert.equal(calls.length, 1);
-      assert.equal(calls[0].payload.source, "self_hosted");
-
-      // A team seat is never offered a sync-token server.
-      await signInAs(app, "ui-account-sync-choice", "free", "inactive", {
-        teamId: "team-1",
-        teamName: "Team",
-        teamRole: "member",
-      });
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return ![...document.querySelectorAll('[data-slot="account-sync-source-choice"] [role="radio"]')].some((radio) => radio.textContent.trim() === arguments[0]);`,
-            ["shared.example.test"],
+          false,
+        );
+        assert.equal(
+          await app.execute(
+            `return Boolean(document.querySelector('#account-sync-server-url, #self-hosted-token'));`,
           ),
-        { description: "no sync-token server for a team seat" },
-      );
-    } finally {
-      await restoreStubs(app);
-    }
-  });
-});
+          false,
+        );
+
+        await app.clickTextIn(SYNC_SOURCE_LINE, own.change);
+        await app.fillSelector("#account-sync-server-url", `${server}/`);
+        await app.clickTextIn(
+          SYNC_SOURCE_LINE,
+          en.account.selfHosted.testConnection,
+        );
+        await app.waitForText(own.accountsOn);
+        await app.clickTextIn(SYNC_SOURCE_LINE, en.common.buttons.save);
+        await app.waitForText(
+          own.switched.replace("{{server}}", "sync.example.test"),
+        );
+        await app.waitFor(
+          async () => (await pickedSyncSource(app)) === "sync.example.test",
+          { description: "the own server picked" },
+        );
+        assert.ok(await app.visibleTextIncludes(own.cloudOnly));
+        await app.capture("account-sync-server");
+
+        // Back to Donut cloud in one click; the server stays offered.
+        await app.clickTextIn(SYNC_SOURCE_LINE, own.donutCloud, {
+          roles: ["radio"],
+        });
+        await app.waitFor(
+          async () => (await pickedSyncSource(app)) === own.donutCloud,
+          { description: "Donut cloud picked" },
+        );
+        await app.waitForText(own.backToCloud);
+
+        const calls = await app.execute(
+          `return (window.__donutStubbedCalls ?? []).filter((call) => ["set_account_sync_server", "set_sync_source", "restart_sync_service"].includes(call.command));`,
+        );
+        assert.deepEqual(
+          calls.map((call) => call.command),
+          [
+            "set_account_sync_server",
+            "restart_sync_service",
+            "set_sync_source",
+            "restart_sync_service",
+          ],
+        );
+        assert.equal(calls[0].payload.serverUrl, `${server}/`);
+        assert.equal(calls[2].payload.source, "cloud");
+      } finally {
+        await restoreStubs(app);
+      }
+    });
+  },
+);
+
+test(
+  "a signed-in free account starts on Donut cloud and may pick a server set up signed out",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp("ui-account-sync-choice", async (app) => {
+      await app.waitForText("No profiles yet");
+      const own = en.account.ownServer;
+      const shared = "https://shared.example.test";
+      try {
+        await stubCommand(app, "get_sync_source", {
+          active: "cloud",
+          account_server: null,
+          self_hosted_server: shared,
+        });
+        await stubCommand(app, "set_sync_source", {
+          active: "self_hosted",
+          account_server: null,
+          self_hosted_server: shared,
+        });
+        await stubCommand(app, "restart_sync_service", null);
+        await signInAs(app, "ui-account-sync-choice", "free", "inactive");
+
+        await app.clickSelector(`[aria-label="${en.rail.account}"]`);
+        await app.waitFor(
+          async () => (await pickedSyncSource(app)) === own.donutCloud,
+          { description: "Donut cloud picked by default" },
+        );
+        // A free account gets no way to add a server.
+        assert.equal(
+          await app.execute(
+            `return [...document.querySelectorAll(arguments[0] + " button")].some((button) => button.textContent.trim() === arguments[1]);`,
+            [SYNC_SOURCE_LINE, own.change],
+          ),
+          false,
+        );
+
+        await app.clickTextIn(SYNC_SOURCE_LINE, "shared.example.test", {
+          roles: ["radio"],
+        });
+        await app.waitFor(
+          async () => (await pickedSyncSource(app)) === "shared.example.test",
+          { description: "the shared-token server picked" },
+        );
+        await app.waitForText(
+          own.switched.replace("{{server}}", "shared.example.test"),
+        );
+        assert.ok(await app.visibleTextIncludes(own.cloudOnly));
+
+        const calls = await app.execute(
+          `return (window.__donutStubbedCalls ?? []).filter((call) => call.command === "set_sync_source");`,
+        );
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].payload.source, "self_hosted");
+
+        // A team seat is never offered a sync-token server.
+        await signInAs(app, "ui-account-sync-choice", "free", "inactive", {
+          teamId: "team-1",
+          teamName: "Team",
+          teamRole: "member",
+        });
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return ![...document.querySelectorAll('[data-slot="account-sync-source-choice"] [role="radio"]')].some((radio) => radio.textContent.trim() === arguments[0]);`,
+              ["shared.example.test"],
+            ),
+          { description: "no sync-token server for a team seat" },
+        );
+      } finally {
+        await restoreStubs(app);
+      }
+    });
+  },
+);
 
 function agentUser(agent) {
   return {
@@ -9027,168 +9083,90 @@ async function agentCallCount(app, command) {
   );
 }
 
-test("without the agent entitlement nothing new renders and nothing is asked", async () => {
-  await withApp("ui-agent-off", async (app) => {
-    for (const name of ["Off One", "Off Two"]) {
-      await createUiProfile(app, name);
-    }
-    // Tripwires: any agent call while the flag is off is a failure.
-    for (const command of [
-      "get_agent_credits",
-      "list_agent_batches",
-      "list_agent_routines",
-      "list_agent_chats",
-    ]) {
-      await stubCommand(app, command, null);
-    }
-    await signInWithAgent(app, agentUser(false));
-    await app.waitForText("Off Two");
-    await app.clickSelector(`[aria-label="${en.common.aria.selectAll}"]`);
-    await app.waitFor(
-      () =>
-        app.execute(
-          `return Boolean(document.querySelector('[data-bulk-action="run"]'));`,
+test(
+  "without the agent entitlement nothing new renders and nothing is asked",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp("ui-agent-off", async (app) => {
+      for (const name of ["Off One", "Off Two"]) {
+        await createUiProfile(app, name);
+      }
+      // Tripwires: any agent call while the flag is off is a failure.
+      for (const command of [
+        "get_agent_credits",
+        "list_agent_batches",
+        "list_agent_routines",
+        "list_agent_chats",
+      ]) {
+        await stubCommand(app, command, null);
+      }
+      await signInWithAgent(app, agentUser(false));
+      await app.waitForText("Off Two");
+      await app.clickSelector(`[aria-label="${en.common.aria.selectAll}"]`);
+      await app.waitFor(
+        () =>
+          app.execute(
+            `return Boolean(document.querySelector('[data-bulk-action="run"]'));`,
+          ),
+        { description: "the action bar" },
+      );
+      assert.equal(
+        await app.execute(
+          `return Boolean(document.querySelector('[data-bulk-action="agent-task"]'));`,
         ),
-      { description: "the action bar" },
-    );
-    assert.equal(
-      await app.execute(
-        `return Boolean(document.querySelector('[data-bulk-action="agent-task"]'));`,
-      ),
-      false,
-      "no Run task action without the agent",
-    );
-    await dismissSurface(app);
-    await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
-    // A free account has no remote control: one plan state.
-    await app.waitFor(
-      () =>
-        app.execute(
-          `return Boolean(document.querySelector('[data-testid="agent-setup-plan"]'));`,
-        ),
-      { description: "the agent page" },
-    );
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const shown = await app.execute(`return {
+        false,
+        "no Run task action without the agent",
+      );
+      await dismissSurface(app);
+      await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
+      // A free account has no remote control: one plan state.
+      await app.waitFor(
+        () =>
+          app.execute(
+            `return Boolean(document.querySelector('[data-testid="agent-setup-plan"]'));`,
+          ),
+        { description: "the agent page" },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const shown = await app.execute(`return {
       tabs: [...document.querySelectorAll('[data-testid^="agent-tab-"]')].map((n) => n.dataset.testid),
       credits: Boolean(document.querySelector('[data-slot="agent-credits"]')),
       tasks: Boolean(document.querySelector('[data-slot="agent-tasks"]')),
       chat: Boolean(document.querySelector('[data-slot="agent-chat"]')),
       text: document.body.innerText,
     };`);
-    assert.deepEqual(shown.tabs, []);
-    assert.equal(shown.credits, false);
-    assert.equal(shown.tasks, false);
-    assert.equal(shown.chat, false);
-    for (const text of [
-      en.agent.chat.newChat,
-      en.agent.chat.placeholderStart,
-      en.agent.chat.saveRoutine,
-    ]) {
-      assert.ok(!shown.text.includes(text), `"${text}" must not render`);
-    }
-    for (const command of [
-      "get_agent_credits",
-      "list_agent_batches",
-      "list_agent_routines",
-      "list_agent_chats",
-    ]) {
-      assert.equal(await agentCallCount(app, command), 0, `${command} called`);
-    }
-  });
-});
+      assert.deepEqual(shown.tabs, []);
+      assert.equal(shown.credits, false);
+      assert.equal(shown.tasks, false);
+      assert.equal(shown.chat, false);
+      for (const text of [
+        en.agent.chat.newChat,
+        en.agent.chat.placeholderStart,
+        en.agent.chat.saveRoutine,
+      ]) {
+        assert.ok(!shown.text.includes(text), `"${text}" must not render`);
+      }
+      for (const command of [
+        "get_agent_credits",
+        "list_agent_batches",
+        "list_agent_routines",
+        "list_agent_chats",
+      ]) {
+        assert.equal(
+          await agentCallCount(app, command),
+          0,
+          `${command} called`,
+        );
+      }
+    });
+  },
+);
 
-test("with the agent and a Wayfern without the engine, a send says so in a toast and keeps the words", async () => {
-  await withApp("ui-agent-no-engine", async (app) => {
-    await createUiProfile(app, "Atlas");
-    for (const [command, reply] of [
-      ["list_agent_chats", []],
-      ["list_agent_batches", []],
-      ["list_agent_routines", []],
-      ["get_agent_credits", null],
-      ["get_agent_chat_sync", { locked: false }],
-      ["watch_agent_chats", null],
-      [
-        "create_agent_chat",
-        { __error: JSON.stringify({ code: "AGENT_UNSUPPORTED" }) },
-      ],
-    ]) {
-      await stubCommand(app, command, reply);
-    }
-    await signInWithAgent(app, agentUser(true));
-    await app.waitForText("Atlas");
-    await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
-    await app.waitFor(
-      () =>
-        app.execute(
-          `return Boolean(document.querySelector('[data-slot="chat-empty"]')) &&
-             document.querySelectorAll('[data-slot="agent-template"]').length === 4;`,
-        ),
-      { description: "the chat" },
-    );
-
-    // A template fills the box and selects the part to change. Without a
-    // plan for schedules, its suggested schedule stays off.
-    await app.clickSelector(
-      '[data-slot="agent-template"][data-template="newOrders"]',
-    );
-    await app.waitFor(
-      () =>
-        app.execute(
-          `const box = document.querySelector('[data-slot="chat-input"]');
-           return box.value.slice(box.selectionStart, box.selectionEnd) === "[marketplace]";`,
-        ),
-      { description: "the template's [marketplace] selected" },
-    );
-    assert.equal(
-      await app.execute(
-        `return document.querySelector('[data-slot="agent-repeat"]').dataset.repeat;`,
-      ),
-      "once",
-      "no schedule without the plan",
-    );
-
-    // The blank is replaced like typing does; then the send reaches the
-    // backend, and an old Wayfern answers with a toast.
-    await app.execute(
-      `const box = document.querySelector('[data-slot="chat-input"]');
-       box.setRangeText("Etsy", box.selectionStart, box.selectionEnd, "end");
-       box.dispatchEvent(new Event("input", { bubbles: true }));`,
-    );
-    const filled = en.agent.templates.items.newOrders.prompt.replace(
-      "[marketplace]",
-      "Etsy",
-    );
-    await app.clickSelector('[data-slot="chat-send"]');
-    await app.waitFor(
-      async () =>
-        (await toastTexts(app)).some((text) =>
-          text.includes(en.backendErrors.agentUnsupported),
-        ),
-      { description: "the agentUnsupported toast" },
-    );
-    assert.equal(
-      await app.execute(
-        `return document.querySelector('[data-slot="chat-input"]').value;`,
-      ),
-      filled,
-      "the words stay in the box",
-    );
-    assert.equal(await agentCallCount(app, "create_agent_chat"), 1);
-    assert.equal(
-      await app.execute(
-        `return document.querySelector('[data-slot="chat-conversation"]').dataset.chatId ?? null;`,
-      ),
-      null,
-      "no chat opens",
-    );
-  });
-});
-
-test("the template gallery searches, filters by category, and a pick fills the box with its schedule", async () => {
-  await withApp(
-    "ui-agent-templates",
-    async (app) => {
+test(
+  "with the agent and a Wayfern without the engine, a send says so in a toast and keeps the words",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp("ui-agent-no-engine", async (app) => {
       await createUiProfile(app, "Atlas");
       for (const [command, reply] of [
         ["list_agent_chats", []],
@@ -9197,35 +9175,128 @@ test("the template gallery searches, filters by category, and a pick fills the b
         ["get_agent_credits", null],
         ["get_agent_chat_sync", { locked: false }],
         ["watch_agent_chats", null],
+        [
+          "create_agent_chat",
+          { __error: JSON.stringify({ code: "AGENT_UNSUPPORTED" }) },
+        ],
       ]) {
         await stubCommand(app, command, reply);
       }
-      await signInWithAgent(app, scheduledAgentUser());
+      await signInWithAgent(app, agentUser(true));
       await app.waitForText("Atlas");
       await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
       await app.waitFor(
         () =>
           app.execute(
-            `return document.querySelectorAll('[data-slot="agent-template"]').length === 4 &&
-             Boolean(document.querySelector('[data-slot="agent-templates-all"]'));`,
+            `return Boolean(document.querySelector('[data-slot="chat-empty"]')) &&
+             document.querySelectorAll('[data-slot="agent-template"]').length === 4;`,
           ),
-        { description: "four templates on the new-chat page" },
+        { description: "the chat" },
       );
-      await captureBothThemes(app, "agent-templates-home");
 
-      const cards = () =>
-        app.execute(
-          `return [...document.querySelectorAll('[data-slot="agent-templates"] [data-slot="agent-template"]')]
-           .map((card) => ({ id: card.dataset.template, category: card.dataset.category }));`,
-        );
-
-      await app.clickSelector('[data-slot="agent-templates-all"]');
+      // A template fills the box and selects the part to change. Without a
+      // plan for schedules, its suggested schedule stays off.
+      await app.clickSelector(
+        '[data-slot="agent-template"][data-template="newOrders"]',
+      );
       await app.waitFor(
-        async () => (await cards()).length === AGENT_TEMPLATES.length,
-        { description: "every template in the gallery" },
+        () =>
+          app.execute(
+            `const box = document.querySelector('[data-slot="chat-input"]');
+           return box.value.slice(box.selectionStart, box.selectionEnd) === "[marketplace]";`,
+          ),
+        { description: "the template's [marketplace] selected" },
       );
-      const gallery = await app.execute(
-        `return {
+      assert.equal(
+        await app.execute(
+          `return document.querySelector('[data-slot="agent-repeat"]').dataset.repeat;`,
+        ),
+        "once",
+        "no schedule without the plan",
+      );
+
+      // The blank is replaced like typing does; then the send reaches the
+      // backend, and an old Wayfern answers with a toast.
+      await app.execute(
+        `const box = document.querySelector('[data-slot="chat-input"]');
+       box.setRangeText("Etsy", box.selectionStart, box.selectionEnd, "end");
+       box.dispatchEvent(new Event("input", { bubbles: true }));`,
+      );
+      const filled = en.agent.templates.items.newOrders.prompt.replace(
+        "[marketplace]",
+        "Etsy",
+      );
+      await app.clickSelector('[data-slot="chat-send"]');
+      await app.waitFor(
+        async () =>
+          (await toastTexts(app)).some((text) =>
+            text.includes(en.backendErrors.agentUnsupported),
+          ),
+        { description: "the agentUnsupported toast" },
+      );
+      assert.equal(
+        await app.execute(
+          `return document.querySelector('[data-slot="chat-input"]').value;`,
+        ),
+        filled,
+        "the words stay in the box",
+      );
+      assert.equal(await agentCallCount(app, "create_agent_chat"), 1);
+      assert.equal(
+        await app.execute(
+          `return document.querySelector('[data-slot="chat-conversation"]').dataset.chatId ?? null;`,
+        ),
+        null,
+        "no chat opens",
+      );
+    });
+  },
+);
+
+test(
+  "the template gallery searches, filters by category, and a pick fills the box with its schedule",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp(
+      "ui-agent-templates",
+      async (app) => {
+        await createUiProfile(app, "Atlas");
+        for (const [command, reply] of [
+          ["list_agent_chats", []],
+          ["list_agent_batches", []],
+          ["list_agent_routines", []],
+          ["get_agent_credits", null],
+          ["get_agent_chat_sync", { locked: false }],
+          ["watch_agent_chats", null],
+        ]) {
+          await stubCommand(app, command, reply);
+        }
+        await signInWithAgent(app, scheduledAgentUser());
+        await app.waitForText("Atlas");
+        await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="agent-template"]').length === 4 &&
+             Boolean(document.querySelector('[data-slot="agent-templates-all"]'));`,
+            ),
+          { description: "four templates on the new-chat page" },
+        );
+        await captureBothThemes(app, "agent-templates-home");
+
+        const cards = () =>
+          app.execute(
+            `return [...document.querySelectorAll('[data-slot="agent-templates"] [data-slot="agent-template"]')]
+           .map((card) => ({ id: card.dataset.template, category: card.dataset.category }));`,
+          );
+
+        await app.clickSelector('[data-slot="agent-templates-all"]');
+        await app.waitFor(
+          async () => (await cards()).length === AGENT_TEMPLATES.length,
+          { description: "every template in the gallery" },
+        );
+        const gallery = await app.execute(
+          `return {
          sections: document.querySelectorAll('[data-slot="agent-templates-section"]').length,
          focused: document.activeElement?.dataset.slot ?? null,
          asks: [...document.querySelectorAll('[data-slot="agent-template-asks"]')]
@@ -9233,133 +9304,139 @@ test("the template gallery searches, filters by category, and a pick fills the b
          schedule: document.querySelector('[data-template="stillSignedIn"] [data-slot="agent-template-schedule"]')?.innerText ?? null,
          current: document.querySelector('[data-slot="agent-templates-open"]').getAttribute("aria-current"),
        };`,
-      );
-      assert.equal(gallery.sections, 7, "one section per category");
-      assert.equal(gallery.focused, "agent-templates-search");
-      assert.deepEqual(
-        gallery.asks.sort(),
-        AGENT_TEMPLATES.filter((template) => template.asksFirst)
-          .map((template) => template.id)
-          .sort(),
-        "the hand marks each template that asks first",
-      );
-      assert.ok(gallery.schedule, "a suggested schedule shows on its card");
-      assert.equal(gallery.current, "true", "the sidebar marks Templates");
-      await captureBothThemes(app, "agent-templates-gallery");
-
-      // A category shows its templates only, in one grid.
-      await app.clickSelector(
-        '[data-slot="agent-templates-category"][data-category="health"]',
-      );
-      await app.waitFor(
-        async () => {
-          const shown = await cards();
-          return (
-            shown.length ===
-              AGENT_TEMPLATES.filter(
-                (template) => template.category === "health",
-              ).length && shown.every((card) => card.category === "health")
-          );
-        },
-        { description: "the health templates only" },
-      );
-
-      // Words search the titles, descriptions and prompts of that category.
-      await app.fillSelector('[data-slot="agent-templates-search"]', "captcha");
-      await app.waitFor(
-        async () =>
-          (await cards()).map((card) => card.id).join() === "blockedPages",
-        { description: "one health template about captchas" },
-      );
-      await app.clickSelector(
-        '[data-slot="agent-templates-category"][data-category="all"]',
-      );
-      await app.waitFor(
-        async () => {
-          const ids = (await cards()).map((card) => card.id);
-          return ids.length > 1 && ids[0] === "blockedPages";
-        },
-        { description: "every template about captchas, the title match first" },
-      );
-      const matched = (await cards()).map((card) => card.id);
-      for (const id of matched) {
-        const copy = en.agent.templates.items[id];
-        assert.match(
-          `${copy.title} ${copy.description} ${copy.prompt}`,
-          /captcha/i,
-          id,
         );
-      }
-      assert.equal(
-        await app.execute(
-          `return document.querySelectorAll('[data-slot="agent-templates-section"]').length;`,
-        ),
-        0,
-        "results are one list",
-      );
+        assert.equal(gallery.sections, 7, "one section per category");
+        assert.equal(gallery.focused, "agent-templates-search");
+        assert.deepEqual(
+          gallery.asks.sort(),
+          AGENT_TEMPLATES.filter((template) => template.asksFirst)
+            .map((template) => template.id)
+            .sort(),
+          "the hand marks each template that asks first",
+        );
+        assert.ok(gallery.schedule, "a suggested schedule shows on its card");
+        assert.equal(gallery.current, "true", "the sidebar marks Templates");
+        await captureBothThemes(app, "agent-templates-gallery");
 
-      await app.fillSelector('[data-slot="agent-templates-search"]', "zzqx");
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[data-slot="agent-templates-empty"]'));`,
+        // A category shows its templates only, in one grid.
+        await app.clickSelector(
+          '[data-slot="agent-templates-category"][data-category="health"]',
+        );
+        await app.waitFor(
+          async () => {
+            const shown = await cards();
+            return (
+              shown.length ===
+                AGENT_TEMPLATES.filter(
+                  (template) => template.category === "health",
+                ).length && shown.every((card) => card.category === "health")
+            );
+          },
+          { description: "the health templates only" },
+        );
+
+        // Words search the titles, descriptions and prompts of that category.
+        await app.fillSelector(
+          '[data-slot="agent-templates-search"]',
+          "captcha",
+        );
+        await app.waitFor(
+          async () =>
+            (await cards()).map((card) => card.id).join() === "blockedPages",
+          { description: "one health template about captchas" },
+        );
+        await app.clickSelector(
+          '[data-slot="agent-templates-category"][data-category="all"]',
+        );
+        await app.waitFor(
+          async () => {
+            const ids = (await cards()).map((card) => card.id);
+            return ids.length > 1 && ids[0] === "blockedPages";
+          },
+          {
+            description: "every template about captchas, the title match first",
+          },
+        );
+        const matched = (await cards()).map((card) => card.id);
+        for (const id of matched) {
+          const copy = en.agent.templates.items[id];
+          assert.match(
+            `${copy.title} ${copy.description} ${copy.prompt}`,
+            /captcha/i,
+            id,
+          );
+        }
+        assert.equal(
+          await app.execute(
+            `return document.querySelectorAll('[data-slot="agent-templates-section"]').length;`,
           ),
-        { description: "no template matches" },
-      );
+          0,
+          "results are one list",
+        );
 
-      // A pick fills the box, selects the first blank and presets its schedule.
-      await app.fillSelector(
-        '[data-slot="agent-templates-search"]',
-        en.agent.templates.items.stillSignedIn.title,
-      );
-      await app.clickSelector(
-        '[data-slot="agent-template"][data-template="stillSignedIn"]',
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `const box = document.querySelector('[data-slot="chat-input"]');
+        await app.fillSelector('[data-slot="agent-templates-search"]', "zzqx");
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[data-slot="agent-templates-empty"]'));`,
+            ),
+          { description: "no template matches" },
+        );
+
+        // A pick fills the box, selects the first blank and presets its schedule.
+        await app.fillSelector(
+          '[data-slot="agent-templates-search"]',
+          en.agent.templates.items.stillSignedIn.title,
+        );
+        await app.clickSelector(
+          '[data-slot="agent-template"][data-template="stillSignedIn"]',
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `const box = document.querySelector('[data-slot="chat-input"]');
            return Boolean(box) && box.value.slice(box.selectionStart, box.selectionEnd) === "[sites]";`,
-          ),
-        { description: "the template's [sites] selected" },
-      );
-      assert.deepEqual(
-        await app.execute(
-          `return {
+            ),
+          { description: "the template's [sites] selected" },
+        );
+        assert.deepEqual(
+          await app.execute(
+            `return {
            text: document.querySelector('[data-slot="chat-input"]').value,
            repeat: document.querySelector('[data-slot="agent-repeat"]').dataset.repeat,
            target: document.querySelector('[data-slot="chat-composer"]').dataset.target,
          };`,
-        ),
-        {
-          text: en.agent.templates.items.stillSignedIn.prompt,
-          repeat: "daily",
-          target: "routine",
-        },
-      );
-      await captureBothThemes(app, "agent-templates-picked");
+          ),
+          {
+            text: en.agent.templates.items.stillSignedIn.prompt,
+            repeat: "daily",
+            target: "routine",
+          },
+        );
+        await captureBothThemes(app, "agent-templates-picked");
 
-      // From the sidebar, a template without a schedule sets the repeat back.
-      await app.clickSelector('[data-slot="agent-templates-open"]');
-      await app.clickSelector(
-        '[data-slot="agent-template"][data-template="postAcross"]',
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `const box = document.querySelector('[data-slot="chat-input"]');
+        // From the sidebar, a template without a schedule sets the repeat back.
+        await app.clickSelector('[data-slot="agent-templates-open"]');
+        await app.clickSelector(
+          '[data-slot="agent-template"][data-template="postAcross"]',
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `const box = document.querySelector('[data-slot="chat-input"]');
            return Boolean(box) && box.value === arguments[0] &&
              box.value.slice(box.selectionStart, box.selectionEnd) === "[site]" &&
              document.querySelector('[data-slot="agent-repeat"]').dataset.repeat === "once" &&
              document.querySelector('[data-slot="chat-composer"]').dataset.target === "chat";`,
-            [en.agent.templates.items.postAcross.prompt],
-          ),
-        { description: "the post template, once, as a chat" },
-      );
-    },
-    { settings: { paid_welcome_seen_for: ["ui-agent"] } },
-  );
-});
+              [en.agent.templates.items.postAcross.prompt],
+            ),
+          { description: "the post template, once, as a chat" },
+        );
+      },
+      { settings: { paid_welcome_seen_for: ["ui-agent"] } },
+    );
+  },
+);
 
 /** A screenshot once page and list motion has come to rest. */
 async function captureSettled(app, label) {
@@ -9413,324 +9490,338 @@ async function openSidebarItem(app, selector) {
   ]);
 }
 
-test("the chat runs a task in many profiles, saves it as a routine, schedules, runs, turns off and deletes routines", async () => {
-  await withApp(
-    "ui-agent-tasks",
-    async (app) => {
-      const names = ["Atlas", "Borealis", "Cirrus", "Dune"];
-      const created = [];
-      for (const name of names) {
-        created.push(await createUiProfile(app, name));
-      }
-      await signInWithAgent(app, scheduledAgentUser());
-      await app.waitForText("Dune");
+test(
+  "the chat runs a task in many profiles, saves it as a routine, schedules, runs, turns off and deletes routines",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp(
+      "ui-agent-tasks",
+      async (app) => {
+        const names = ["Atlas", "Borealis", "Cirrus", "Dune"];
+        const created = [];
+        for (const name of names) {
+          created.push(await createUiProfile(app, name));
+        }
+        await signInWithAgent(app, scheduledAgentUser());
+        await app.waitForText("Dune");
 
-      // The selection becomes the profiles of a run in the chat.
-      await app.clickSelector(`[aria-label="${en.common.aria.selectAll}"]`);
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[data-bulk-action="agent-task"]'));`,
-          ),
-        { description: "the Run task action" },
-      );
-      await captureSettled(app, "agent-action-bar");
-      await app.clickSelector('[data-bulk-action="agent-task"]');
-      await app.clickSelector('[data-slot="agent-task-new"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="chat-composer"]')?.dataset.target === "run";`,
-          ),
-        { description: "the composer set to run" },
-      );
-      assert.deepEqual(
-        await app.execute(
-          `return {
+        // The selection becomes the profiles of a run in the chat.
+        await app.clickSelector(`[aria-label="${en.common.aria.selectAll}"]`);
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[data-bulk-action="agent-task"]'));`,
+            ),
+          { description: "the Run task action" },
+        );
+        await captureSettled(app, "agent-action-bar");
+        await app.clickSelector('[data-bulk-action="agent-task"]');
+        await app.clickSelector('[data-slot="agent-task-new"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="chat-composer"]')?.dataset.target === "run";`,
+            ),
+          { description: "the composer set to run" },
+        );
+        assert.deepEqual(
+          await app.execute(
+            `return {
              tabs: document.querySelectorAll('[data-testid^="agent-tab-"]').length,
              console: Boolean(document.querySelector('[data-slot="agent-console-open"]')),
            };`,
-        ),
-        { tabs: 0, console: true },
-        "chats lead; connected agents wait behind the sidebar",
-      );
-      assert.match(
-        await app.execute(
-          `return document.querySelector('[data-slot="chat-conversation"] [data-slot="agent-profile-picker"]').innerText;`,
-        ),
-        new RegExp(en.agent.tasks.profileCount_other.replace("{{count}}", "4")),
-      );
-      assert.ok(
-        await app.execute(
-          `return Boolean(document.querySelector('[data-slot="agent-credits"]'));`,
-        ),
-      );
-      await app.fillSelector(
-        '[data-slot="chat-input"]',
-        "[slow] Find the cheapest flight from Tirana to Lisbon next Friday",
-      );
-      await app.clickSelector('[data-slot="agent-run-options"]');
-      await app.fillSelector(
-        '[data-slot="agent-run-url"]',
-        "https://flights.example.test",
-      );
-      await dismissSurface(app);
-      assert.equal(
-        await app.execute(
-          `return document.querySelector('[data-slot="chat-send"]').innerText.trim();`,
-        ),
-        en.agent.tasks.runOn_other.replace("{{count}}", "4"),
-      );
-      await captureBothThemes(app, "agent-task-composer");
-      await app.clickSelector('[data-slot="chat-send"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-slot="agent-batch-tile"]').length === 4 &&
+          ),
+          { tabs: 0, console: true },
+          "chats lead; connected agents wait behind the sidebar",
+        );
+        assert.match(
+          await app.execute(
+            `return document.querySelector('[data-slot="chat-conversation"] [data-slot="agent-profile-picker"]').innerText;`,
+          ),
+          new RegExp(
+            en.agent.tasks.profileCount_other.replace("{{count}}", "4"),
+          ),
+        );
+        assert.ok(
+          await app.execute(
+            `return Boolean(document.querySelector('[data-slot="agent-credits"]'));`,
+          ),
+        );
+        await app.fillSelector(
+          '[data-slot="chat-input"]',
+          "[slow] Find the cheapest flight from Tirana to Lisbon next Friday",
+        );
+        await app.clickSelector('[data-slot="agent-run-options"]');
+        await app.fillSelector(
+          '[data-slot="agent-run-url"]',
+          "https://flights.example.test",
+        );
+        await dismissSurface(app);
+        assert.equal(
+          await app.execute(
+            `return document.querySelector('[data-slot="chat-send"]').innerText.trim();`,
+          ),
+          en.agent.tasks.runOn_other.replace("{{count}}", "4"),
+        );
+        await captureBothThemes(app, "agent-task-composer");
+        await app.clickSelector('[data-slot="chat-send"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="agent-batch-tile"]').length === 4 &&
               document.querySelectorAll('[data-slot="agent-run-item"]').length === 1;`,
-          ),
-        {
-          timeoutMs: 30_000,
-          description: "four tiles and the run listed",
-        },
-      );
-      await captureBothThemes(app, "agent-batch-4-running");
-      // A tile opens that profile's live steps. A script click: a WebDriver
-      // click scrolls the page to the tile first.
-      await app.execute(
-        `document.querySelectorAll('[data-slot="agent-batch-tile"]')[1].click();`,
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-slot="agent-step"]').length >= 2;`,
-          ),
-        { timeoutMs: 30_000, description: "a live step stream" },
-      );
-      await captureBothThemes(app, "agent-batch-4-profile");
-      await app.clickSelector('[data-slot="agent-run-back"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-batch"]')?.dataset.finished === "true";`,
-          ),
-        { timeoutMs: 60_000, description: "the batch finished" },
-      );
-      assert.match(
+            ),
+          {
+            timeoutMs: 30_000,
+            description: "four tiles and the run listed",
+          },
+        );
+        await captureBothThemes(app, "agent-batch-4-running");
+        // A tile opens that profile's live steps. A script click: a WebDriver
+        // click scrolls the page to the tile first.
         await app.execute(
-          `return document.querySelector('[data-slot="agent-batch-summary"]').innerText;`,
-        ),
-        new RegExp(
-          en.agent.tasks.progress
-            .replace("{{done}}", "4")
-            .replace("{{total}}", "4"),
-        ),
-      );
-      await captureBothThemes(app, "agent-batch-4-done");
+          `document.querySelectorAll('[data-slot="agent-batch-tile"]')[1].click();`,
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="agent-step"]').length >= 2;`,
+            ),
+          { timeoutMs: 30_000, description: "a live step stream" },
+        );
+        await captureBothThemes(app, "agent-batch-4-profile");
+        await app.clickSelector('[data-slot="agent-run-back"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-batch"]')?.dataset.finished === "true";`,
+            ),
+          { timeoutMs: 60_000, description: "the batch finished" },
+        );
+        assert.match(
+          await app.execute(
+            `return document.querySelector('[data-slot="agent-batch-summary"]').innerText;`,
+          ),
+          new RegExp(
+            en.agent.tasks.progress
+              .replace("{{done}}", "4")
+              .replace("{{total}}", "4"),
+          ),
+        );
+        await captureBothThemes(app, "agent-batch-4-done");
 
-      // The finished run is saved as a routine, prefilled.
-      await app.clickSelector('[data-slot="agent-run-save-routine"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-routine-prompt"]')?.value.startsWith("[slow] Find the cheapest") === true;`,
+        // The finished run is saved as a routine, prefilled.
+        await app.clickSelector('[data-slot="agent-run-save-routine"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-routine-prompt"]')?.value.startsWith("[slow] Find the cheapest") === true;`,
+            ),
+          { description: "the prefilled routine" },
+        );
+        assert.match(
+          await app.execute(
+            `return document.querySelector('[data-slot="agent-routine-editor"] [data-slot="agent-profile-picker"]').innerText;`,
           ),
-        { description: "the prefilled routine" },
-      );
-      assert.match(
-        await app.execute(
-          `return document.querySelector('[data-slot="agent-routine-editor"] [data-slot="agent-profile-picker"]').innerText;`,
-        ),
-        new RegExp(en.agent.tasks.profileCount_other.replace("{{count}}", "4")),
-      );
-      await app.fillSelector('[data-slot="agent-routine-name"]', "Fare watch");
-      await captureBothThemes(app, "agent-routine-editor");
-      await app.clickSelector('[data-slot="agent-routine-save"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-routine"]')?.innerText.includes("Fare watch") &&
+          new RegExp(
+            en.agent.tasks.profileCount_other.replace("{{count}}", "4"),
+          ),
+        );
+        await app.fillSelector(
+          '[data-slot="agent-routine-name"]',
+          "Fare watch",
+        );
+        await captureBothThemes(app, "agent-routine-editor");
+        await app.clickSelector('[data-slot="agent-routine-save"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-routine"]')?.innerText.includes("Fare watch") &&
               document.querySelectorAll('[data-slot="agent-routine-item"]').length === 1;`,
-          ),
-        { description: "the routine view" },
-      );
-      let [saved] = await app.invoke("list_agent_routines");
-      assert.equal(saved.startUrl, "https://flights.example.test");
-      assert.equal(saved.profileIds.length, 4);
-      assert.equal(saved.schedule, null);
+            ),
+          { description: "the routine view" },
+        );
+        let [saved] = await app.invoke("list_agent_routines");
+        assert.equal(saved.startUrl, "https://flights.example.test");
+        assert.equal(saved.profileIds.length, 4);
+        assert.equal(saved.schedule, null);
 
-      // Run it: the run opens, from the routine, headless.
-      await app.clickSelector('[data-slot="agent-routine-run-now"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-batch"]')?.dataset.finished === "true" &&
+        // Run it: the run opens, from the routine, headless.
+        await app.clickSelector('[data-slot="agent-routine-run-now"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-batch"]')?.dataset.finished === "true" &&
               document.querySelector('[data-slot="agent-batch"]').innerText.includes(${JSON.stringify(en.agent.tasks.fromRoutine)});`,
-          ),
-        { timeoutMs: 60_000, description: "the routine run" },
-      );
-      await openSidebarItem(
-        app,
-        `[data-slot="agent-routine-item"][data-routine-id="${saved.id}"]`,
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-slot="agent-routine-run"]').length === 4;`,
-          ),
-        { description: "four runs in the history" },
-      );
-      await captureBothThemes(app, "agent-routines");
+            ),
+          { timeoutMs: 60_000, description: "the routine run" },
+        );
+        await openSidebarItem(
+          app,
+          `[data-slot="agent-routine-item"][data-routine-id="${saved.id}"]`,
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="agent-routine-run"]').length === 4;`,
+            ),
+          { description: "four runs in the history" },
+        );
+        await captureBothThemes(app, "agent-routines");
 
-      // Off and on again from its switch.
-      await app.clickSelector('[data-slot="agent-routine-enabled"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-routine-item"]')?.dataset.enabled === "false";`,
-          ),
-        { description: "the routine off" },
-      );
-      [saved] = await app.invoke("list_agent_routines");
-      assert.equal(saved.enabled, false);
-      await app.clickSelector('[data-slot="agent-routine-enabled"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-routine-item"]')?.dataset.enabled === "true";`,
-          ),
-        { description: "the routine on" },
-      );
+        // Off and on again from its switch.
+        await app.clickSelector('[data-slot="agent-routine-enabled"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-routine-item"]')?.dataset.enabled === "false";`,
+            ),
+          { description: "the routine off" },
+        );
+        [saved] = await app.invoke("list_agent_routines");
+        assert.equal(saved.enabled, false);
+        await app.clickSelector('[data-slot="agent-routine-enabled"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-routine-item"]')?.dataset.enabled === "true";`,
+            ),
+          { description: "the routine on" },
+        );
 
-      // A message that repeats is saved as a scheduled routine.
-      await app.clickSelector('[data-slot="chat-new"]');
-      await app.clickSelector(
-        '[data-slot="chat-conversation"] [data-slot="agent-profile-picker"]',
-      );
-      // All four are chosen from the selection: clear them, keep Atlas.
-      await app.clickSelector('[data-slot="agent-profile-all"]');
-      await app.execute(
-        `document.querySelector('[data-slot="agent-profile-option"][data-profile-id="${created[0].id}"]').click();`,
-      );
-      await dismissSurface(app);
-      assert.equal(
+        // A message that repeats is saved as a scheduled routine.
+        await app.clickSelector('[data-slot="chat-new"]');
+        await app.clickSelector(
+          '[data-slot="chat-conversation"] [data-slot="agent-profile-picker"]',
+        );
+        // All four are chosen from the selection: clear them, keep Atlas.
+        await app.clickSelector('[data-slot="agent-profile-all"]');
         await app.execute(
-          `return document.querySelector('[data-slot="chat-composer"]').dataset.target;`,
-        ),
-        "chat",
-        "one profile is a chat until it repeats",
-      );
-      await app.fillSelector(
-        '[data-slot="chat-input"]',
-        "Read the inbox and note what is new",
-      );
-      await app.clickSelector('[data-slot="agent-repeat"]');
-      await app.clickSelector(
-        '[data-slot="agent-repeat-option"][data-repeat="weekdays"]',
-      );
-      // A time field takes no typed keys in every engine: set it as a pick does.
-      await app.execute(
-        `const input = document.querySelector('[data-slot="agent-repeat-time"]');
+          `document.querySelector('[data-slot="agent-profile-option"][data-profile-id="${created[0].id}"]').click();`,
+        );
+        await dismissSurface(app);
+        assert.equal(
+          await app.execute(
+            `return document.querySelector('[data-slot="chat-composer"]').dataset.target;`,
+          ),
+          "chat",
+          "one profile is a chat until it repeats",
+        );
+        await app.fillSelector(
+          '[data-slot="chat-input"]',
+          "Read the inbox and note what is new",
+        );
+        await app.clickSelector('[data-slot="agent-repeat"]');
+        await app.clickSelector(
+          '[data-slot="agent-repeat-option"][data-repeat="weekdays"]',
+        );
+        // A time field takes no typed keys in every engine: set it as a pick does.
+        await app.execute(
+          `const input = document.querySelector('[data-slot="agent-repeat-time"]');
          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "08:30");
          input.dispatchEvent(new Event("input", { bubbles: true }));`,
-      );
-      await captureBothThemes(app, "agent-repeat");
-      await dismissSurface(app);
-      assert.equal(
-        await app.execute(
-          `return document.querySelector('[data-slot="chat-send"]').innerText.trim();`,
-        ),
-        en.agent.chat.saveRoutine,
-      );
-      await app.clickSelector('[data-slot="chat-send"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-slot="agent-routine-item"]').length === 2 &&
+        );
+        await captureBothThemes(app, "agent-repeat");
+        await dismissSurface(app);
+        assert.equal(
+          await app.execute(
+            `return document.querySelector('[data-slot="chat-send"]').innerText.trim();`,
+          ),
+          en.agent.chat.saveRoutine,
+        );
+        await app.clickSelector('[data-slot="chat-send"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="agent-routine-item"]').length === 2 &&
               document.querySelector('[data-slot="agent-routine"]')?.innerText.includes("Read the inbox");`,
-          ),
-        { description: "the scheduled routine" },
-      );
-      const scheduled = (await app.invoke("list_agent_routines")).find(
-        (routine) => routine.prompt === "Read the inbox and note what is new",
-      );
-      assert.equal(scheduled.schedule.cron, "30 8 * * 1-5");
-      assert.ok(scheduled.schedule.timezone.length > 0);
-      assert.equal(scheduled.profileIds.length, 1);
-      await captureBothThemes(app, "agent-routine-scheduled");
+            ),
+          { description: "the scheduled routine" },
+        );
+        const scheduled = (await app.invoke("list_agent_routines")).find(
+          (routine) => routine.prompt === "Read the inbox and note what is new",
+        );
+        assert.equal(scheduled.schedule.cron, "30 8 * * 1-5");
+        assert.ok(scheduled.schedule.timezone.length > 0);
+        assert.equal(scheduled.profileIds.length, 1);
+        await captureBothThemes(app, "agent-routine-scheduled");
 
-      // Delete from its menu.
-      await app.clickSelector('[data-slot="agent-routine-menu"]');
-      await app.clickSelector('[data-slot="agent-routine-delete"]');
-      await app.clickSelector('[role="dialog"] button.bg-destructive');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-slot="agent-routine-item"]').length === 1;`,
-          ),
-        { description: "the routine deleted" },
-      );
-      assert.equal((await app.invoke("list_agent_routines")).length, 1);
-    },
-    {
-      // A paid account would get the welcome on sign-in.
-      settings: { paid_welcome_seen_for: ["ui-agent"] },
-      extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" },
-    },
-  );
-});
+        // Delete from its menu.
+        await app.clickSelector('[data-slot="agent-routine-menu"]');
+        await app.clickSelector('[data-slot="agent-routine-delete"]');
+        await app.clickSelector('[role="dialog"] button.bg-destructive');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="agent-routine-item"]').length === 1;`,
+            ),
+          { description: "the routine deleted" },
+        );
+        assert.equal((await app.invoke("list_agent_routines")).length, 1);
+      },
+      {
+        // A paid account would get the welcome on sign-in.
+        settings: { paid_welcome_seen_for: ["ui-agent"] },
+        extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" },
+      },
+    );
+  },
+);
 
-test("a run that asks waits for an answer in the run, and a free plan sees the way to schedules", async () => {
-  await withApp(
-    "ui-agent-run-approval",
-    async (app) => {
-      for (const name of ["Atlas", "Borealis"]) {
-        await createUiProfile(app, name);
-      }
-      await signInWithAgent(app, agentUser(true));
-      await app.waitForText("Borealis");
-      await app.clickSelector(`[aria-label="${en.common.aria.selectAll}"]`);
-      await app.clickSelector('[data-bulk-action="agent-task"]');
-      await app.clickSelector('[data-slot="agent-task-new"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="chat-composer"]')?.dataset.target === "run";`,
-          ),
-        { description: "the composer set to run" },
-      );
+test(
+  "a run that asks waits for an answer in the run, and a free plan sees the way to schedules",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp(
+      "ui-agent-run-approval",
+      async (app) => {
+        for (const name of ["Atlas", "Borealis"]) {
+          await createUiProfile(app, name);
+        }
+        await signInWithAgent(app, agentUser(true));
+        await app.waitForText("Borealis");
+        await app.clickSelector(`[aria-label="${en.common.aria.selectAll}"]`);
+        await app.clickSelector('[data-bulk-action="agent-task"]');
+        await app.clickSelector('[data-slot="agent-task-new"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="chat-composer"]')?.dataset.target === "run";`,
+            ),
+          { description: "the composer set to run" },
+        );
 
-      // Without the plan, schedules show the way to it.
-      await app.clickSelector('[data-slot="agent-repeat"]');
-      assert.ok(
-        await app.execute(
-          `return [...document.querySelectorAll('[data-slot="agent-repeat-option"]')]
+        // Without the plan, schedules show the way to it.
+        await app.clickSelector('[data-slot="agent-repeat"]');
+        assert.ok(
+          await app.execute(
+            `return [...document.querySelectorAll('[data-slot="agent-repeat-option"]')]
              .filter((n) => !["once", "manual"].includes(n.dataset.repeat))
              .every((n) => n.disabled) &&
              Boolean(document.querySelector('[data-slot="agent-repeat-plan"]'));`,
-        ),
-      );
-      await dismissSurface(app);
+          ),
+        );
+        await dismissSurface(app);
 
-      await app.fillSelector(
-        '[data-slot="chat-input"]',
-        "[approval] Book the 09:40 flight and stop before paying",
-      );
-      await app.clickSelector('[data-slot="chat-send"]');
-      // The tile that asks opens its profile and the question.
-      await app.waitFor(
-        () =>
-          app.execute(
-            `const asks = document.querySelector('[data-slot="agent-batch-tile"][data-state="needs_you"]');
+        await app.fillSelector(
+          '[data-slot="chat-input"]',
+          "[approval] Book the 09:40 flight and stop before paying",
+        );
+        await app.clickSelector('[data-slot="chat-send"]');
+        // The tile that asks opens its profile and the question.
+        await app.waitFor(
+          () =>
+            app.execute(
+              `const asks = document.querySelector('[data-slot="agent-batch-tile"][data-state="needs_you"]');
              asks?.click();
              return Boolean(document.querySelector('[data-slot="agent-approval"]'));`,
-          ),
-        { timeoutMs: 30_000, description: "the approval" },
-      );
-      await captureBothThemes(app, "agent-batch-2-approval");
-      await app.waitFor(
-        () =>
-          app.execute(`
+            ),
+          { timeoutMs: 30_000, description: "the approval" },
+        );
+        await captureBothThemes(app, "agent-batch-2-approval");
+        await app.waitFor(
+          () =>
+            app.execute(`
             if (document.querySelector('[data-slot="agent-batch"]')?.dataset.finished === "true") return true;
             const approve = document.querySelector('[data-slot="agent-approval-approve"]:not([disabled])');
             if (approve) {
@@ -9746,137 +9837,141 @@ test("a run that asks waits for an answer in the run, and a free plan sees the w
             if (first?.dataset.state === "needs_you") first.click();
             return false;
           `),
-        { timeoutMs: 60_000, description: "both answered and the run done" },
-      );
-      await app.execute(
-        `document.querySelector('[data-slot="agent-batch-tile"]').click();`,
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[data-slot="agent-result"]'));`,
-          ),
-        { description: "a profile's result" },
-      );
-    },
-    { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
-  );
-});
-
-test("an agent run on many profiles stays calm: strip, filters, a tile per profile and the one that asks", async () => {
-  await withApp(
-    "ui-agent-many",
-    async (app) => {
-      const ids = [];
-      for (let index = 1; index <= 25; index += 1) {
-        const profile = await createUiProfile(
-          app,
-          `Store ${String(index).padStart(2, "0")}`,
+          { timeoutMs: 60_000, description: "both answered and the run done" },
         );
-        ids.push(profile.id);
-      }
-      await signInWithAgent(app, agentUser(true));
-      await app.waitForText("Store 25");
-      await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
-      // With the agent, a new chat leads; connected agents sit in the sidebar.
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[data-slot="chat-empty"]')) &&
+        await app.execute(
+          `document.querySelector('[data-slot="agent-batch-tile"]').click();`,
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[data-slot="agent-result"]'));`,
+            ),
+          { description: "a profile's result" },
+        );
+      },
+      { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
+    );
+  },
+);
+
+test(
+  "an agent run on many profiles stays calm: strip, filters, a tile per profile and the one that asks",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp(
+      "ui-agent-many",
+      async (app) => {
+        const ids = [];
+        for (let index = 1; index <= 25; index += 1) {
+          const profile = await createUiProfile(
+            app,
+            `Store ${String(index).padStart(2, "0")}`,
+          );
+          ids.push(profile.id);
+        }
+        await signInWithAgent(app, agentUser(true));
+        await app.waitForText("Store 25");
+        await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
+        // With the agent, a new chat leads; connected agents sit in the sidebar.
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[data-slot="chat-empty"]')) &&
                Boolean(document.querySelector('[data-slot="agent-console-open"]')) &&
                !document.querySelector('[data-testid^="agent-tab-"]');`,
-          ),
-        { description: "a new chat first" },
-      );
-      const started = await app.invoke("start_agent_batch", {
-        request: {
-          profileIds: ids,
-          prompt: "[mixed] Check each order and note the delivery date",
-          startUrl: "https://shop.example.test",
-          autonomy: "ask",
-          maxCredits: null,
-          concurrency: 20,
-        },
-      });
-      // A run started elsewhere shows in the chat's sidebar.
-      await openSidebarItem(
-        app,
-        `[data-slot="agent-run-item"][data-batch-id="${started.id}"]`,
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-batch-tile"]')?.dataset.state === "needs_you" &&
+            ),
+          { description: "a new chat first" },
+        );
+        const started = await app.invoke("start_agent_batch", {
+          request: {
+            profileIds: ids,
+            prompt: "[mixed] Check each order and note the delivery date",
+            startUrl: "https://shop.example.test",
+            autonomy: "ask",
+            maxCredits: null,
+            concurrency: 20,
+          },
+        });
+        // A run started elsewhere shows in the chat's sidebar.
+        await openSidebarItem(
+          app,
+          `[data-slot="agent-run-item"][data-batch-id="${started.id}"]`,
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-batch-tile"]')?.dataset.state === "needs_you" &&
               Boolean(document.querySelector('[data-slot="agent-batch-filter"][data-state="failed"]'));`,
-          ),
-        { timeoutMs: 45_000, description: "a profile that asks, first" },
-      );
-      const shape = await app.execute(`return {
+            ),
+          { timeoutMs: 45_000, description: "a profile that asks, first" },
+        );
+        const shape = await app.execute(`return {
         segments: document.querySelectorAll('[data-slot="agent-batch-strip"] > span').length,
         rows: document.querySelectorAll('[data-slot="agent-batch-tile"]').length,
       };`);
-      assert.equal(shape.segments, 25, "one segment per profile");
-      assert.equal(shape.rows, 25, "one tile per profile");
-      await captureBothThemes(app, "agent-batch-25-running");
+        assert.equal(shape.segments, 25, "one segment per profile");
+        assert.equal(shape.rows, 25, "one tile per profile");
+        await captureBothThemes(app, "agent-batch-25-running");
 
-      // A count filters the rows; a second click shows them all again.
-      const failedFilter =
-        '[data-slot="agent-batch-filter"][data-state="failed"]';
-      await app.execute(`document.querySelector(arguments[0]).click();`, [
-        failedFilter,
-      ]);
-      await app.waitFor(
-        () =>
-          app.execute(
-            `const rows = [...document.querySelectorAll('[data-slot="agent-batch-tile"]')];
+        // A count filters the rows; a second click shows them all again.
+        const failedFilter =
+          '[data-slot="agent-batch-filter"][data-state="failed"]';
+        await app.execute(`document.querySelector(arguments[0]).click();`, [
+          failedFilter,
+        ]);
+        await app.waitFor(
+          () =>
+            app.execute(
+              `const rows = [...document.querySelectorAll('[data-slot="agent-batch-tile"]')];
              return rows.length > 0 && rows.every((row) => row.dataset.state === "failed");`,
-          ),
-        { description: "only the failed profiles" },
-      );
-      await app.execute(`document.querySelector(arguments[0]).click();`, [
-        failedFilter,
-      ]);
+            ),
+          { description: "only the failed profiles" },
+        );
+        await app.execute(`document.querySelector(arguments[0]).click();`, [
+          failedFilter,
+        ]);
 
-      // A tile opens that profile's steps; the way back shows every tile.
-      const third = await app.execute(
-        `const tile = document.querySelectorAll('[data-slot="agent-batch-tile"]')[2];
+        // A tile opens that profile's steps; the way back shows every tile.
+        const third = await app.execute(
+          `const tile = document.querySelectorAll('[data-slot="agent-batch-tile"]')[2];
          tile.click();
          return tile.dataset.profileId;`,
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-step-stream"]')?.dataset.profileId === arguments[0];`,
-            [third],
-          ),
-        { description: "the third profile's steps" },
-      );
-      await app.clickSelector('[data-slot="agent-run-back"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-slot="agent-batch-tile"]').length === 25 &&
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-step-stream"]')?.dataset.profileId === arguments[0];`,
+              [third],
+            ),
+          { description: "the third profile's steps" },
+        );
+        await app.clickSelector('[data-slot="agent-run-back"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="agent-batch-tile"]').length === 25 &&
                !document.querySelector('[data-slot="agent-step-stream"]');`,
-          ),
-        { description: "back to every tile" },
-      );
+            ),
+          { description: "back to every tile" },
+        );
 
-      // The one that asks is answered from its own detail.
-      await app.waitFor(
-        () =>
-          app.execute(
-            `if (document.querySelector('[data-slot="agent-approval"]')) return true;
+        // The one that asks is answered from its own detail.
+        await app.waitFor(
+          () =>
+            app.execute(
+              `if (document.querySelector('[data-slot="agent-approval"]')) return true;
              const first = document.querySelector('[data-slot="agent-batch-tile"]');
              if (first?.dataset.state === "needs_you") first.click();
              return false;`,
-          ),
-        { description: "the approval in the detail" },
-      );
-      await captureBothThemes(app, "agent-batch-25-approval");
-      // Every profile that asks floats up in turn until all are answered.
-      await app.waitFor(
-        () =>
-          app.execute(`
+            ),
+          { description: "the approval in the detail" },
+        );
+        await captureBothThemes(app, "agent-batch-25-approval");
+        // Every profile that asks floats up in turn until all are answered.
+        await app.waitFor(
+          () =>
+            app.execute(`
             if (document.querySelector('[data-slot="agent-batch"]')?.dataset.finished === "true") return true;
             const approve = document.querySelector('[data-slot="agent-approval-approve"]:not([disabled])');
             if (approve) {
@@ -9892,22 +9987,23 @@ test("an agent run on many profiles stays calm: strip, filters, a tile per profi
             if (first?.dataset.state === "needs_you") first.click();
             return false;
           `),
-        {
-          timeoutMs: 90_000,
-          description: "every question answered and the run finished",
-        },
-      );
-      assert.ok(
-        await app.execute(
-          `return Boolean(document.querySelector('[data-slot="agent-batch-retry"]'));`,
-        ),
-        "failed profiles can be retried",
-      );
-      await captureBothThemes(app, "agent-batch-25-done");
-    },
-    { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
-  );
-});
+          {
+            timeoutMs: 90_000,
+            description: "every question answered and the run finished",
+          },
+        );
+        assert.ok(
+          await app.execute(
+            `return Boolean(document.querySelector('[data-slot="agent-batch-retry"]'));`,
+          ),
+          "failed profiles can be retried",
+        );
+        await captureBothThemes(app, "agent-batch-25-done");
+      },
+      { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
+    );
+  },
+);
 
 /** The chat panel's state, read in one go. */
 async function chatState(app) {
@@ -9930,292 +10026,296 @@ async function chatState(app) {
 }
 
 /** Type into the composer and press Enter, the way a person sends. */
-test("routines hold a template's blanks, fire on schedule by themselves, and explain every run", async () => {
-  await withApp(
-    "ui-agent-routine-edges",
-    async (app) => {
-      const profiles = [];
-      for (const name of ["Atlas", "Borealis", "Cirrus"]) {
-        profiles.push(await createUiProfile(app, name));
-      }
-      const ids = profiles.map((profile) => profile.id);
-      await signInWithAgent(app, scheduledAgentUser());
-      await app.waitForText("Cirrus");
-      // The account turned paid: its welcome comes first; Later closes it.
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[data-slot="paid-welcome"]'));`,
-          ),
-        { description: "the paid welcome" },
-      );
-      await app.execute(
-        `[...document.querySelectorAll('[data-slot="paid-welcome"] button')]
+test(
+  "routines hold a template's blanks, fire on schedule by themselves, and explain every run",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp(
+      "ui-agent-routine-edges",
+      async (app) => {
+        const profiles = [];
+        for (const name of ["Atlas", "Borealis", "Cirrus"]) {
+          profiles.push(await createUiProfile(app, name));
+        }
+        const ids = profiles.map((profile) => profile.id);
+        await signInWithAgent(app, scheduledAgentUser());
+        await app.waitForText("Cirrus");
+        // The account turned paid: its welcome comes first; Later closes it.
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[data-slot="paid-welcome"]'));`,
+            ),
+          { description: "the paid welcome" },
+        );
+        await app.execute(
+          `[...document.querySelectorAll('[data-slot="paid-welcome"] button')]
            .find((button) => button.innerText.trim() === arguments[0])
            .click();`,
-        [en.paidWelcome.later],
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return !document.querySelector('[data-slot="dialog-overlay"]');`,
-          ),
-        { description: "the welcome closed" },
-      );
-      await app.execute(`document.querySelector(arguments[0]).click();`, [
-        `[aria-label="${en.rail.agent}"]`,
-      ]);
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[data-slot="agent-template"][data-template="warmUp"]'));`,
-          ),
-        { description: "the featured templates" },
-      );
-
-      // A template fills the box, selects its blank and holds the save
-      // until the blank is replaced.
-      await app.execute(
-        `document.querySelector('[data-slot="agent-template"][data-template="warmUp"]').click();`,
-      );
-      const blank =
-        en.agent.templates.items.warmUp.prompt.match(/\[[^\]]+\]/)[0];
-      const selected = () =>
-        app.execute(
-          `const box = document.querySelector('[data-slot="chat-input"]');
-           return box ? box.value.slice(box.selectionStart, box.selectionEnd) : null;`,
+          [en.paidWelcome.later],
         );
-      await app.waitFor(async () => (await selected()) === blank, {
-        description: "the template's blank selected",
-      });
-      assert.ok(
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return !document.querySelector('[data-slot="dialog-overlay"]');`,
+            ),
+          { description: "the welcome closed" },
+        );
+        await app.execute(`document.querySelector(arguments[0]).click();`, [
+          `[aria-label="${en.rail.agent}"]`,
+        ]);
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[data-slot="agent-template"][data-template="warmUp"]'));`,
+            ),
+          { description: "the featured templates" },
+        );
+
+        // A template fills the box, selects its blank and holds the save
+        // until the blank is replaced.
+        await app.execute(
+          `document.querySelector('[data-slot="agent-template"][data-template="warmUp"]').click();`,
+        );
+        const blank =
+          en.agent.templates.items.warmUp.prompt.match(/\[[^\]]+\]/)[0];
+        const selected = () =>
+          app.execute(
+            `const box = document.querySelector('[data-slot="chat-input"]');
+           return box ? box.value.slice(box.selectionStart, box.selectionEnd) : null;`,
+          );
+        await app.waitFor(async () => (await selected()) === blank, {
+          description: "the template's blank selected",
+        });
+        assert.ok(
+          await app.execute(
+            `const box = document.querySelector('[data-slot="chat-input"]');
+           return box.scrollHeight <= box.clientHeight + 1;`,
+          ),
+          "the box shows the whole template",
+        );
+        assert.equal(
+          await app.execute(
+            `return document.querySelector('[data-slot="chat-blank-hint"]')?.innerText;`,
+          ),
+          en.agent.chat.fillBlank.replace("{{blank}}", blank),
+        );
+        assert.equal(
+          await app.execute(
+            `return document.querySelector('[data-slot="chat-composer"]').dataset.target;`,
+          ),
+          "routine",
+          "the template's schedule makes it a routine",
+        );
+        await captureBothThemes(app, "agent-template-blank");
         await app.execute(
           `const box = document.querySelector('[data-slot="chat-input"]');
-           return box.scrollHeight <= box.clientHeight + 1;`,
-        ),
-        "the box shows the whole template",
-      );
-      assert.equal(
-        await app.execute(
-          `return document.querySelector('[data-slot="chat-blank-hint"]')?.innerText;`,
-        ),
-        en.agent.chat.fillBlank.replace("{{blank}}", blank),
-      );
-      assert.equal(
-        await app.execute(
-          `return document.querySelector('[data-slot="chat-composer"]').dataset.target;`,
-        ),
-        "routine",
-        "the template's schedule makes it a routine",
-      );
-      await captureBothThemes(app, "agent-template-blank");
-      await app.execute(
-        `const box = document.querySelector('[data-slot="chat-input"]');
          box.setSelectionRange(0, 0);`,
-      );
-      await app.clickSelector('[data-slot="chat-send"]');
-      assert.deepEqual(await app.invoke("list_agent_routines"), []);
-      assert.equal(await selected(), blank, "Save selects the blank again");
-      await app.execute(
-        `const box = document.querySelector('[data-slot="chat-input"]');
+        );
+        await app.clickSelector('[data-slot="chat-send"]');
+        assert.deepEqual(await app.invoke("list_agent_routines"), []);
+        assert.equal(await selected(), blank, "Save selects the blank again");
+        await app.execute(
+          `const box = document.querySelector('[data-slot="chat-input"]');
          box.setRangeText("[soon] running shoes", box.selectionStart, box.selectionEnd, "end");
          box.dispatchEvent(new Event("input", { bubbles: true }));`,
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return !document.querySelector('[data-slot="chat-blank-hint"]') &&
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return !document.querySelector('[data-slot="chat-blank-hint"]') &&
                document.querySelector('[data-slot="chat-send"]').disabled === false;`,
-          ),
-        { description: "the hint gone once the blank is filled" },
-      );
-      await app.clickSelector('[data-slot="chat-send"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[data-slot="agent-routine"]'));`,
-          ),
-        { description: "the saved routine" },
-      );
-      const [warmUp] = await app.invoke("list_agent_routines");
-      assert.equal(warmUp.name, en.agent.templates.items.warmUp.title);
-      assert.ok(warmUp.prompt.includes("running shoes"));
-      assert.ok(!warmUp.prompt.includes(blank));
-      assert.equal(warmUp.schedule.cron, "0 11 * * *");
+            ),
+          { description: "the hint gone once the blank is filled" },
+        );
+        await app.clickSelector('[data-slot="chat-send"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[data-slot="agent-routine"]'));`,
+            ),
+          { description: "the saved routine" },
+        );
+        const [warmUp] = await app.invoke("list_agent_routines");
+        assert.equal(warmUp.name, en.agent.templates.items.warmUp.title);
+        assert.ok(warmUp.prompt.includes("running shoes"));
+        assert.ok(!warmUp.prompt.includes(blank));
+        assert.equal(warmUp.schedule.cron, "0 11 * * *");
 
-      // At its time the app claims the fire and runs it, without a click.
-      await app.waitFor(
-        async () => {
-          const runs = await app.invoke("list_agent_routine_runs", {
-            id: warmUp.id,
-          });
-          return runs.length === 1 && runs[0].status === "done";
-        },
-        { timeoutMs: 60_000, description: "the scheduled run done" },
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-routine-run"] button')?.disabled === false;`,
-          ),
-        { timeoutMs: 20_000, description: "the run in the history" },
-      );
-      await app.execute(
-        `document.querySelector('[data-slot="agent-routine-run"] button').click();`,
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-routine-run-detail"]')?.innerText.trim().length > 0;`,
-          ),
-        { description: "the run's result" },
-      );
-      assert.ok(
+        // At its time the app claims the fire and runs it, without a click.
+        await app.waitFor(
+          async () => {
+            const runs = await app.invoke("list_agent_routine_runs", {
+              id: warmUp.id,
+            });
+            return runs.length === 1 && runs[0].status === "done";
+          },
+          { timeoutMs: 60_000, description: "the scheduled run done" },
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-routine-run"] button')?.disabled === false;`,
+            ),
+          { timeoutMs: 20_000, description: "the run in the history" },
+        );
         await app.execute(
-          `return document.querySelector('[data-slot="agent-run-item"]').innerText.includes(arguments[0]);`,
-          [warmUp.name],
-        ),
-        "the run is listed under its routine's name",
-      );
-      await captureBothThemes(app, "agent-routine-fired");
+          `document.querySelector('[data-slot="agent-routine-run"] button').click();`,
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-routine-run-detail"]')?.innerText.trim().length > 0;`,
+            ),
+          { description: "the run's result" },
+        );
+        assert.ok(
+          await app.execute(
+            `return document.querySelector('[data-slot="agent-run-item"]').innerText.includes(arguments[0]);`,
+            [warmUp.name],
+          ),
+          "the run is listed under its routine's name",
+        );
+        await captureBothThemes(app, "agent-routine-fired");
 
-      // A fire missed while Donut was closed, then a run that fails: the
-      // history says why for each profile.
-      const failing = await app.invoke("create_agent_routine", {
-        routine: {
-          name: "Order check",
-          prompt: "[missed] [fail] Check the newest order",
-          startUrl: null,
-          profileIds: ids,
-          schedule: null,
-          maxCreditsPerRun: null,
-          concurrency: null,
-          enabled: true,
-        },
-      });
-      await openSidebarItem(
-        app,
-        `[data-slot="agent-routine-item"][data-routine-id="${failing.id}"]`,
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return [...document.querySelectorAll('[data-slot="agent-routine-run"]')]
+        // A fire missed while Donut was closed, then a run that fails: the
+        // history says why for each profile.
+        const failing = await app.invoke("create_agent_routine", {
+          routine: {
+            name: "Order check",
+            prompt: "[missed] [fail] Check the newest order",
+            startUrl: null,
+            profileIds: ids,
+            schedule: null,
+            maxCreditsPerRun: null,
+            concurrency: null,
+            enabled: true,
+          },
+        });
+        await openSidebarItem(
+          app,
+          `[data-slot="agent-routine-item"][data-routine-id="${failing.id}"]`,
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return [...document.querySelectorAll('[data-slot="agent-routine-run"]')]
                .filter((row) => row.innerText.includes(arguments[0])).length === 3;`,
-            [en.backendErrors.desktopOffline],
-          ),
-        { description: "three missed runs that say Donut was closed" },
-      );
-      await app.clickSelector('[data-slot="agent-routine-run-now"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-batch"]')?.dataset.finished === "true";`,
-          ),
-        { timeoutMs: 60_000, description: "the failing run finished" },
-      );
-      await openSidebarItem(
-        app,
-        `[data-slot="agent-routine-item"][data-routine-id="${failing.id}"]`,
-      );
-      await app.waitFor(
-        async () => {
-          const runs = await app.invoke("list_agent_routine_runs", {
-            id: failing.id,
-          });
-          return runs.filter((run) => run.status === "failed").length === 3;
-        },
-        { description: "three failed runs in the cloud" },
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-slot="agent-routine-batch"]').length === 2 &&
+              [en.backendErrors.desktopOffline],
+            ),
+          { description: "three missed runs that say Donut was closed" },
+        );
+        await app.clickSelector('[data-slot="agent-routine-run-now"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-batch"]')?.dataset.finished === "true";`,
+            ),
+          { timeoutMs: 60_000, description: "the failing run finished" },
+        );
+        await openSidebarItem(
+          app,
+          `[data-slot="agent-routine-item"][data-routine-id="${failing.id}"]`,
+        );
+        await app.waitFor(
+          async () => {
+            const runs = await app.invoke("list_agent_routine_runs", {
+              id: failing.id,
+            });
+            return runs.filter((run) => run.status === "failed").length === 3;
+          },
+          { description: "three failed runs in the cloud" },
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="agent-routine-batch"]').length === 2 &&
                document.querySelectorAll('[data-slot="agent-routine-run"]').length === 3;`,
-          ),
-        { description: "two batches, the newest open" },
-      );
-      await app.execute(
-        `document.querySelector('[data-slot="agent-routine-run"] button').click();`,
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-routine-run-detail"]')?.innerText.includes("did not load");`,
-          ),
-        { description: "the failure's reason" },
-      );
-      await captureBothThemes(app, "agent-routine-failed");
+            ),
+          { description: "two batches, the newest open" },
+        );
+        await app.execute(
+          `document.querySelector('[data-slot="agent-routine-run"] button').click();`,
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-routine-run-detail"]')?.innerText.includes("did not load");`,
+            ),
+          { description: "the failure's reason" },
+        );
+        await captureBothThemes(app, "agent-routine-failed");
 
-      // Stopping a run that still has profiles waiting closes every run in
-      // the cloud: none stays pending.
-      const queued = await app.invoke("create_agent_routine", {
-        routine: {
-          name: "Price watch",
-          prompt: "[slow] Watch the price",
-          startUrl: null,
-          profileIds: ids,
-          schedule: null,
-          maxCreditsPerRun: null,
-          concurrency: 1,
-          enabled: true,
-        },
-      });
-      const batch = await app.invoke("run_agent_routine", { id: queued.id });
-      await app.waitFor(
-        async () =>
-          (await app.invoke("list_agent_batches")).some(
-            (item) =>
-              item.id === batch.id &&
-              item.tasks.some((task) => task.status === "running"),
-          ),
-        { timeoutMs: 30_000, description: "the first profile working" },
-      );
-      await app.invoke("stop_agent_batch", { batchId: batch.id });
-      await app.waitFor(
-        async () => {
-          const runs = await app.invoke("list_agent_routine_runs", {
-            id: queued.id,
-          });
-          return (
-            runs.length === 3 && runs.every((run) => run.status === "stopped")
-          );
-        },
-        { timeoutMs: 30_000, description: "every run stopped in the cloud" },
-      );
+        // Stopping a run that still has profiles waiting closes every run in
+        // the cloud: none stays pending.
+        const queued = await app.invoke("create_agent_routine", {
+          routine: {
+            name: "Price watch",
+            prompt: "[slow] Watch the price",
+            startUrl: null,
+            profileIds: ids,
+            schedule: null,
+            maxCreditsPerRun: null,
+            concurrency: 1,
+            enabled: true,
+          },
+        });
+        const batch = await app.invoke("run_agent_routine", { id: queued.id });
+        await app.waitFor(
+          async () =>
+            (await app.invoke("list_agent_batches")).some(
+              (item) =>
+                item.id === batch.id &&
+                item.tasks.some((task) => task.status === "running"),
+            ),
+          { timeoutMs: 30_000, description: "the first profile working" },
+        );
+        await app.invoke("stop_agent_batch", { batchId: batch.id });
+        await app.waitFor(
+          async () => {
+            const runs = await app.invoke("list_agent_routine_runs", {
+              id: queued.id,
+            });
+            return (
+              runs.length === 3 && runs.every((run) => run.status === "stopped")
+            );
+          },
+          { timeoutMs: 30_000, description: "every run stopped in the cloud" },
+        );
 
-      // A routine whose plan lost schedules says it is paused, not when it
-      // runs next.
-      const paused = await app.invoke("create_agent_routine", {
-        routine: {
-          name: "Morning check",
-          prompt: "[paused] Read the inbox",
-          startUrl: null,
-          profileIds: [ids[0]],
-          schedule: { cron: "0 9 * * *", timezone: "UTC" },
-          maxCreditsPerRun: null,
-          concurrency: null,
-          enabled: true,
-        },
-      });
-      await openSidebarItem(
-        app,
-        `[data-slot="agent-routine-item"][data-routine-id="${paused.id}"]`,
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[data-slot="agent-routine-paused"]')) &&
+        // A routine whose plan lost schedules says it is paused, not when it
+        // runs next.
+        const paused = await app.invoke("create_agent_routine", {
+          routine: {
+            name: "Morning check",
+            prompt: "[paused] Read the inbox",
+            startUrl: null,
+            profileIds: [ids[0]],
+            schedule: { cron: "0 9 * * *", timezone: "UTC" },
+            maxCreditsPerRun: null,
+            concurrency: null,
+            enabled: true,
+          },
+        });
+        await openSidebarItem(
+          app,
+          `[data-slot="agent-routine-item"][data-routine-id="${paused.id}"]`,
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[data-slot="agent-routine-paused"]')) &&
                document.querySelector('[data-slot="agent-routine-item"][data-routine-id="' + arguments[0] + '"]').innerText.includes(arguments[1]);`,
-            [paused.id, en.agent.routines.paused],
-          ),
-        { description: "the paused routine" },
-      );
-      await captureBothThemes(app, "agent-routine-paused");
-    },
-    { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
-  );
-});
+              [paused.id, en.agent.routines.paused],
+            ),
+          { description: "the paused routine" },
+        );
+        await captureBothThemes(app, "agent-routine-paused");
+      },
+      { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
+    );
+  },
+);
 
 async function sendChat(app, text) {
   await app.fillSelector('[data-slot="chat-input"]', text);
@@ -10241,91 +10341,99 @@ async function waitChat(app, predicate, description, timeoutMs = 30_000) {
   return last;
 }
 
-test("the agent chat streams steps, asks, answers in markdown, follows up, starts fresh when it must, and keeps its chats", async () => {
-  await withApp(
-    "ui-agent-chat",
-    async (app) => {
-      const atlas = await createUiProfile(app, "Atlas");
-      const borealis = await createUiProfile(app, "Borealis");
-      await signInWithAgent(app, agentUser(true));
-      await app.waitForText("Borealis");
+test(
+  "the agent chat streams steps, asks, answers in markdown, follows up, starts fresh when it must, and keeps its chats",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp(
+      "ui-agent-chat",
+      async (app) => {
+        const atlas = await createUiProfile(app, "Atlas");
+        const borealis = await createUiProfile(app, "Borealis");
+        await signInWithAgent(app, agentUser(true));
+        await app.waitForText("Borealis");
 
-      // The row menu opens a new chat on that profile.
-      await app.execute(
-        `document.querySelector('[data-table-row="${atlas.id}"]').dispatchEvent(
+        // The row menu opens a new chat on that profile.
+        await app.execute(
+          `document.querySelector('[data-table-row="${atlas.id}"]').dispatchEvent(
            new MouseEvent("contextmenu", { bubbles: true, clientX: 200, clientY: 200 }),
          );`,
-      );
-      await app.clickSelector('[data-slot="profile-row-ask-agent"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return !document.querySelector('[data-testid^="agent-tab-"]') &&
+        );
+        await app.clickSelector('[data-slot="profile-row-ask-agent"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return !document.querySelector('[data-testid^="agent-tab-"]') &&
                Boolean(document.querySelector('[data-slot="chat-empty"]')) &&
                document.activeElement?.dataset.slot === "chat-input";`,
+            ),
+          { description: "a new chat, with the composer focused" },
+        );
+        assert.equal(
+          await app.execute(
+            `return document.querySelector('[data-slot="agent-chat"] [data-slot="agent-profile-picker"]').innerText.trim();`,
           ),
-        { description: "a new chat, with the composer focused" },
-      );
-      assert.equal(
-        await app.execute(
-          `return document.querySelector('[data-slot="agent-chat"] [data-slot="agent-profile-picker"]').innerText.trim();`,
-        ),
-        "Atlas",
-      );
-      await captureBothThemes(app, "chat-880x500-empty");
+          "Atlas",
+        );
+        await captureBothThemes(app, "chat-880x500-empty");
 
-      // Shift+Enter is a new line; Enter sends.
-      await app.fillSelector('[data-slot="chat-input"]', "draft");
-      await app.execute(
-        `document.querySelector('[data-slot="chat-input"]').dispatchEvent(
+        // Shift+Enter is a new line; Enter sends.
+        await app.fillSelector('[data-slot="chat-input"]', "draft");
+        await app.execute(
+          `document.querySelector('[data-slot="chat-input"]').dispatchEvent(
            new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }),
          );`,
-      );
-      await sendChat(
-        app,
-        "Find the cheapest flight from Tirana to Lisbon next Friday [slow] [approval] [markdown]",
-      );
-      await waitChat(
-        app,
-        (s) => s.chats === 1 && s.turns.length === 1 && s.mode === "steer",
-        "the first turn running",
-      );
-      const sent = await app.invoke("list_agent_chats");
-      assert.equal(sent.length, 1, "Shift+Enter sent nothing");
+        );
+        await sendChat(
+          app,
+          "Find the cheapest flight from Tirana to Lisbon next Friday [slow] [approval] [markdown]",
+        );
+        await waitChat(
+          app,
+          (s) => s.chats === 1 && s.turns.length === 1 && s.mode === "steer",
+          "the first turn running",
+        );
+        const sent = await app.invoke("list_agent_chats");
+        assert.equal(sent.length, 1, "Shift+Enter sent nothing");
 
-      // A message while it works steers it.
-      await sendChat(app, "Only direct flights");
-      await waitChat(app, (s) => s.turns[0]?.steers === 1, "the steer");
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="chat-work-toggle"]')?.disabled === false;`,
-          ),
-        { description: "steps to expand" },
-      );
-      await app.execute(
-        `document.querySelector('[data-slot="chat-work-toggle"]').click();`,
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-slot="chat-steps"] [data-slot="agent-step"]').length >= 2;`,
-          ),
-        { description: "the step list" },
-      );
-      await captureBothThemes(app, "chat-880x500-running");
+        // A message while it works steers it.
+        await sendChat(app, "Only direct flights");
+        await waitChat(app, (s) => s.turns[0]?.steers === 1, "the steer");
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="chat-work-toggle"]')?.disabled === false;`,
+            ),
+          { description: "steps to expand" },
+        );
+        await app.execute(
+          `document.querySelector('[data-slot="chat-work-toggle"]').click();`,
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="chat-steps"] [data-slot="agent-step"]').length >= 2;`,
+            ),
+          { description: "the step list" },
+        );
+        await captureBothThemes(app, "chat-880x500-running");
 
-      // The question waits inline; approving lets it finish.
-      await waitChat(app, (s) => s.turns[0]?.approval, "the approval", 45_000);
-      await captureBothThemes(app, "chat-880x500-approval");
-      await app.clickSelector('[data-slot="chat-approval-approve"]');
-      await waitChat(
-        app,
-        (s) => s.turns[0]?.status === "done" && s.turns[0].answer,
-        "the answer",
-        45_000,
-      );
-      const rendered = await app.execute(`
+        // The question waits inline; approving lets it finish.
+        await waitChat(
+          app,
+          (s) => s.turns[0]?.approval,
+          "the approval",
+          45_000,
+        );
+        await captureBothThemes(app, "chat-880x500-approval");
+        await app.clickSelector('[data-slot="chat-approval-approve"]');
+        await waitChat(
+          app,
+          (s) => s.turns[0]?.status === "done" && s.turns[0].answer,
+          "the answer",
+          45_000,
+        );
+        const rendered = await app.execute(`
         const answer = document.querySelector('[data-slot="chat-answer"]');
         return {
           text: answer.innerText,
@@ -10336,172 +10444,177 @@ test("the agent chat streams steps, asks, answers in markdown, follows up, start
           items: answer.querySelectorAll("li").length,
         };
       `);
-      assert.ok(rendered.strong >= 1, "bold renders");
-      assert.equal(rendered.table, 3, "the table has three rows");
-      assert.ok(rendered.code, "the code block renders");
-      assert.equal(rendered.link, "https://flights.example.test/rules");
-      assert.equal(rendered.items, 2);
-      assert.doesNotMatch(rendered.text, /\*\*|\|---/, "no raw markdown shows");
-      await captureBothThemes(app, "chat-880x500-answer");
-
-      // A follow-up continues the same engine task.
-      await sendChat(app, "Which of them allows a checked bag?");
-      let state = await waitChat(
-        app,
-        (s) => s.turns.length === 2 && s.turns[1].status === "done",
-        "the follow-up",
-      );
-      assert.equal(state.turns[1].kind, "follow_up");
-      assert.match(state.turns[1].answer, /TP 1235/);
-      const chatId = (await app.invoke("list_agent_chats"))[0].id;
-      let chat = await app.invoke("get_agent_chat", { chatId });
-      assert.equal(chat.turns[1].taskId, chat.turns[0].taskId);
-      assert.match(chat.title, /^Find the cheapest flight/);
-      assert.ok(chat.title.length <= 80);
-      assert.ok(
-        chat.turns[1].creditsUsed > 0 &&
-          chat.turns[1].creditsUsed < chat.turns[0].creditsUsed,
-        "a follow-up counts only its own credits",
-      );
-
-      // An engine without agentMessage, or one that lost the task, gets a
-      // new task in the same chat, with one quiet line.
-      await sendChat(app, "[old] And the return flight?");
-      state = await waitChat(
-        app,
-        (s) => s.turns.length === 3 && s.turns[2].status === "done",
-        "the fresh start",
-      );
-      assert.equal(state.turns[2].kind, "fresh");
-      assert.ok(state.turns[2].fresh);
-      await app.invoke("send_agent_chat_message", {
-        chatId,
-        text: "[replaced] Compare with Sunday",
-      });
-      state = await waitChat(
-        app,
-        (s) => s.turns.length === 4 && s.turns[3].status === "done",
-        "the second fresh start",
-      );
-      chat = await app.invoke("get_agent_chat", { chatId });
-      assert.equal(chat.turns[3].kind, "fresh");
-      assert.notEqual(chat.turns[2].taskId, chat.turns[0].taskId);
-      assert.notEqual(chat.turns[3].taskId, chat.turns[2].taskId);
-      await captureBothThemes(app, "chat-880x500-follow-ups");
-      await app.session.command("POST", "/window/rect", {
-        width: 1280,
-        height: 800,
-      });
-      await captureBothThemes(app, "chat-1280x800-follow-ups");
-
-      // A second chat: pause, resume and a declined question.
-      const second = await app.invoke("create_agent_chat", {
-        profileId: borealis.id,
-        text: "[slow] [approval] Check the order status",
-      });
-      const waitTurn = (status) =>
-        app.waitFor(
-          async () =>
-            (await app.invoke("get_agent_chat", { chatId: second.id })).turns[0]
-              .status === status,
-          { timeoutMs: 30_000, description: `the second chat ${status}` },
+        assert.ok(rendered.strong >= 1, "bold renders");
+        assert.equal(rendered.table, 3, "the table has three rows");
+        assert.ok(rendered.code, "the code block renders");
+        assert.equal(rendered.link, "https://flights.example.test/rules");
+        assert.equal(rendered.items, 2);
+        assert.doesNotMatch(
+          rendered.text,
+          /\*\*|\|---/,
+          "no raw markdown shows",
         );
-      await waitTurn("running");
-      await app.invoke("control_agent_chat", {
-        chatId: second.id,
-        action: "pause",
-      });
-      await waitTurn("paused");
-      await app.invoke("control_agent_chat", {
-        chatId: second.id,
-        action: "resume",
-      });
-      await waitTurn("needs_approval");
-      const asked = await app.invoke("get_agent_chat", { chatId: second.id });
-      await app.invoke("answer_agent_chat_approval", {
-        chatId: second.id,
-        approvalId: asked.turns[0].approval.approvalId,
-        approve: false,
-        text: null,
-      });
-      await waitTurn("stopped");
-      await app.clickSelector(
-        `[data-slot="chat-list-item"][data-chat-id="${second.id}"]`,
-      );
-      await waitChat(
-        app,
-        (s) => s.chats === 2 && s.turns[0]?.status === "stopped",
-        "the second chat open",
-      );
-      await captureBothThemes(app, "chat-1280x800-list");
+        await captureBothThemes(app, "chat-880x500-answer");
 
-      // Chats survive a restart.
-      await app.restart();
-      await signInWithAgent(app, agentUser(true));
-      await app.waitForText("Borealis");
-      await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-slot="chat-list-item"]').length === 2;`,
+        // A follow-up continues the same engine task.
+        await sendChat(app, "Which of them allows a checked bag?");
+        let state = await waitChat(
+          app,
+          (s) => s.turns.length === 2 && s.turns[1].status === "done",
+          "the follow-up",
+        );
+        assert.equal(state.turns[1].kind, "follow_up");
+        assert.match(state.turns[1].answer, /TP 1235/);
+        const chatId = (await app.invoke("list_agent_chats"))[0].id;
+        let chat = await app.invoke("get_agent_chat", { chatId });
+        assert.equal(chat.turns[1].taskId, chat.turns[0].taskId);
+        assert.match(chat.title, /^Find the cheapest flight/);
+        assert.ok(chat.title.length <= 80);
+        assert.ok(
+          chat.turns[1].creditsUsed > 0 &&
+            chat.turns[1].creditsUsed < chat.turns[0].creditsUsed,
+          "a follow-up counts only its own credits",
+        );
+
+        // An engine without agentMessage, or one that lost the task, gets a
+        // new task in the same chat, with one quiet line.
+        await sendChat(app, "[old] And the return flight?");
+        state = await waitChat(
+          app,
+          (s) => s.turns.length === 3 && s.turns[2].status === "done",
+          "the fresh start",
+        );
+        assert.equal(state.turns[2].kind, "fresh");
+        assert.ok(state.turns[2].fresh);
+        await app.invoke("send_agent_chat_message", {
+          chatId,
+          text: "[replaced] Compare with Sunday",
+        });
+        state = await waitChat(
+          app,
+          (s) => s.turns.length === 4 && s.turns[3].status === "done",
+          "the second fresh start",
+        );
+        chat = await app.invoke("get_agent_chat", { chatId });
+        assert.equal(chat.turns[3].kind, "fresh");
+        assert.notEqual(chat.turns[2].taskId, chat.turns[0].taskId);
+        assert.notEqual(chat.turns[3].taskId, chat.turns[2].taskId);
+        await captureBothThemes(app, "chat-880x500-follow-ups");
+        await app.session.command("POST", "/window/rect", {
+          width: 1280,
+          height: 800,
+        });
+        await captureBothThemes(app, "chat-1280x800-follow-ups");
+
+        // A second chat: pause, resume and a declined question.
+        const second = await app.invoke("create_agent_chat", {
+          profileId: borealis.id,
+          text: "[slow] [approval] Check the order status",
+        });
+        const waitTurn = (status) =>
+          app.waitFor(
+            async () =>
+              (await app.invoke("get_agent_chat", { chatId: second.id }))
+                .turns[0].status === status,
+            { timeoutMs: 30_000, description: `the second chat ${status}` },
+          );
+        await waitTurn("running");
+        await app.invoke("control_agent_chat", {
+          chatId: second.id,
+          action: "pause",
+        });
+        await waitTurn("paused");
+        await app.invoke("control_agent_chat", {
+          chatId: second.id,
+          action: "resume",
+        });
+        await waitTurn("needs_approval");
+        const asked = await app.invoke("get_agent_chat", { chatId: second.id });
+        await app.invoke("answer_agent_chat_approval", {
+          chatId: second.id,
+          approvalId: asked.turns[0].approval.approvalId,
+          approve: false,
+          text: null,
+        });
+        await waitTurn("stopped");
+        await app.clickSelector(
+          `[data-slot="chat-list-item"][data-chat-id="${second.id}"]`,
+        );
+        await waitChat(
+          app,
+          (s) => s.chats === 2 && s.turns[0]?.status === "stopped",
+          "the second chat open",
+        );
+        await captureBothThemes(app, "chat-1280x800-list");
+
+        // Chats survive a restart.
+        await app.restart();
+        await signInWithAgent(app, agentUser(true));
+        await app.waitForText("Borealis");
+        await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="chat-list-item"]').length === 2;`,
+            ),
+          { description: "both chats after the restart" },
+        );
+        await app.clickSelector(
+          `[data-slot="chat-list-item"][data-chat-id="${chatId}"]`,
+        );
+        state = await waitChat(
+          app,
+          (s) => s.turns.length === 4,
+          "the first chat after the restart",
+        );
+        assert.ok(state.turns.every((turn) => turn.status === "done"));
+        assert.equal(state.mode, "followUp");
+        assert.equal(
+          await app.execute(
+            `return document.querySelectorAll('[data-slot="chat-answer"] [data-slot="chat-table"]').length;`,
           ),
-        { description: "both chats after the restart" },
-      );
-      await app.clickSelector(
-        `[data-slot="chat-list-item"][data-chat-id="${chatId}"]`,
-      );
-      state = await waitChat(
-        app,
-        (s) => s.turns.length === 4,
-        "the first chat after the restart",
-      );
-      assert.ok(state.turns.every((turn) => turn.status === "done"));
-      assert.equal(state.mode, "followUp");
-      assert.equal(
-        await app.execute(
-          `return document.querySelectorAll('[data-slot="chat-answer"] [data-slot="chat-table"]').length;`,
-        ),
-        1,
-      );
-      await app.session.command("POST", "/window/rect", {
-        width: 880,
-        height: 500,
-      });
-      await captureBothThemes(app, "chat-880x500-restored");
+          1,
+        );
+        await app.session.command("POST", "/window/rect", {
+          width: 880,
+          height: 500,
+        });
+        await captureBothThemes(app, "chat-880x500-restored");
 
-      // Delete: twice on the bin, and through the command.
-      const bin = `[data-slot="chat-list-item"][data-chat-id="${chatId}"] + [data-slot="chat-delete"]`;
-      await app.clickSelector(bin);
-      await app.clickSelector(bin);
-      await app.invoke("delete_agent_chat", { chatId: second.id });
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-slot="chat-list-item"]').length === 0 &&
+        // Delete: twice on the bin, and through the command.
+        const bin = `[data-slot="chat-list-item"][data-chat-id="${chatId}"] + [data-slot="chat-delete"]`;
+        await app.clickSelector(bin);
+        await app.clickSelector(bin);
+        await app.invoke("delete_agent_chat", { chatId: second.id });
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="chat-list-item"]').length === 0 &&
                Boolean(document.querySelector('[data-slot="chat-empty"]'));`,
-          ),
-        { description: "no chats left" },
-      );
-      assert.deepEqual(await app.invoke("list_agent_chats"), []);
-      assert.match(
-        await app.invokeError("get_agent_chat", { chatId }),
-        /AGENT_CHAT_NOT_FOUND/,
-      );
+            ),
+          { description: "no chats left" },
+        );
+        assert.deepEqual(await app.invoke("list_agent_chats"), []);
+        assert.match(
+          await app.invokeError("get_agent_chat", { chatId }),
+          /AGENT_CHAT_NOT_FOUND/,
+        );
 
-      // The command palette opens a new chat.
-      await app.pressShortcut({
-        key: "k",
-        ...(process.platform === "darwin" ? { meta: true } : { ctrl: true }),
-      });
-      await app.fillSelector("[cmdk-input]", "agent chat");
-      await app.waitFor(
-        () => app.visibleTextIncludes(en.commandPalette.actions.agentChat),
-        { description: "the palette entry" },
-      );
-    },
-    { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
-  );
-});
+        // The command palette opens a new chat.
+        await app.pressShortcut({
+          key: "k",
+          ...(process.platform === "darwin" ? { meta: true } : { ctrl: true }),
+        });
+        await app.fillSelector("[cmdk-input]", "agent chat");
+        await app.waitFor(
+          () => app.visibleTextIncludes(en.commandPalette.actions.agentChat),
+          { description: "the palette entry" },
+        );
+      },
+      { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
+    );
+  },
+);
 
 /** The open change card of a chat, once it shows. */
 async function waitHostCard(app, method) {
@@ -10516,517 +10629,537 @@ async function waitHostCard(app, method) {
   return selector;
 }
 
-test("a chat asks the app to save, change, run and delete routines and to run in other profiles, and does only what the person approves", async () => {
-  await withApp(
-    "ui-agent-host",
-    async (app) => {
-      await createUiProfile(app, "Atlas");
-      await createUiProfile(app, "Borealis");
-      await signInWithAgent(app, agentUser(true));
-      await app.waitForText("Borealis");
-      await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[data-slot="chat-empty"]'));`,
-          ),
-        { description: "a new chat" },
-      );
-      const lastAnswer = async () => (await chatState(app)).turns.at(-1);
-      const done = (count) => (s) =>
-        s.turns.length === count && s.turns[count - 1].status === "done";
+test(
+  "a chat asks the app to save, change, run and delete routines and to run in other profiles, and does only what the person approves",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp(
+      "ui-agent-host",
+      async (app) => {
+        await createUiProfile(app, "Atlas");
+        await createUiProfile(app, "Borealis");
+        await signInWithAgent(app, agentUser(true));
+        await app.waitForText("Borealis");
+        await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[data-slot="chat-empty"]'));`,
+            ),
+          { description: "a new chat" },
+        );
+        const lastAnswer = async () => (await chatState(app)).turns.at(-1);
+        const done = (count) => (s) =>
+          s.turns.length === count && s.turns[count - 1].status === "done";
 
-      // Reads are answered at once.
-      await sendChat(app, "[host:list] What do I have?");
-      await waitChat(app, done(1), "the read calls");
-      assert.match((await lastAnswer()).answer, /2 profiles and 0 routines/);
+        // Reads are answered at once.
+        await sendChat(app, "[host:list] What do I have?");
+        await waitChat(app, done(1), "the read calls");
+        assert.match((await lastAnswer()).answer, /2 profiles and 0 routines/);
 
-      // A routine waits as a card; the person edits it before saving. A free
-      // plan sees the way to schedules and saves it to run by hand.
-      await sendChat(app, "[host:save] Watch the fare every weekday");
-      let card = await waitHostCard(app, "routines.save");
-      const shown = await app.execute(
-        `const card = document.querySelector(arguments[0]);
+        // A routine waits as a card; the person edits it before saving. A free
+        // plan sees the way to schedules and saves it to run by hand.
+        await sendChat(app, "[host:save] Watch the fare every weekday");
+        let card = await waitHostCard(app, "routines.save");
+        const shown = await app.execute(
+          `const card = document.querySelector(arguments[0]);
          return {
            name: card.querySelector('[data-slot="chat-host-name-text"]').innerText,
            meta: card.querySelector('[data-slot="chat-host-meta"]').innerText,
            plan: Boolean(card.querySelector('[data-slot="chat-host-plan"]')),
          };`,
-        [card],
-      );
-      assert.equal(shown.name, "Fare watch");
-      assert.match(shown.meta, /Atlas/);
-      assert.match(shown.meta, /Borealis/);
-      assert.ok(shown.plan, "the plan line");
-      assert.equal(
-        (await chatState(app)).turns[1].status,
-        "needs_approval",
-        "the task waits for the person",
-      );
-      await captureBothThemes(app, "chat-host-save");
-      await app.clickSelector(`${card} [data-slot="chat-host-edit"]`);
-      await app.fillSelector(
-        `${card} [data-slot="chat-host-name"]`,
-        "Fare watch Tirana",
-      );
-      await captureBothThemes(app, "chat-host-save-edit");
-      await app.clickSelector(`${card} [data-slot="chat-host-approve"]`);
-      await waitChat(app, done(2), "the saved routine");
-      assert.match((await lastAnswer()).answer, /Saved Fare watch Tirana/);
-      let routines = await app.invoke("list_agent_routines");
-      assert.equal(routines.length, 1);
-      assert.equal(routines[0].name, "Fare watch Tirana");
-      assert.equal(routines[0].schedule, null);
-      assert.equal(routines[0].profileIds.length, 2);
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-slot="agent-routine-item"]').length === 1 &&
+          [card],
+        );
+        assert.equal(shown.name, "Fare watch");
+        assert.match(shown.meta, /Atlas/);
+        assert.match(shown.meta, /Borealis/);
+        assert.ok(shown.plan, "the plan line");
+        assert.equal(
+          (await chatState(app)).turns[1].status,
+          "needs_approval",
+          "the task waits for the person",
+        );
+        await captureBothThemes(app, "chat-host-save");
+        await app.clickSelector(`${card} [data-slot="chat-host-edit"]`);
+        await app.fillSelector(
+          `${card} [data-slot="chat-host-name"]`,
+          "Fare watch Tirana",
+        );
+        await captureBothThemes(app, "chat-host-save-edit");
+        await app.clickSelector(`${card} [data-slot="chat-host-approve"]`);
+        await waitChat(app, done(2), "the saved routine");
+        assert.match((await lastAnswer()).answer, /Saved Fare watch Tirana/);
+        let routines = await app.invoke("list_agent_routines");
+        assert.equal(routines.length, 1);
+        assert.equal(routines[0].name, "Fare watch Tirana");
+        assert.equal(routines[0].schedule, null);
+        assert.equal(routines[0].profileIds.length, 2);
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="agent-routine-item"]').length === 1 &&
               Boolean(document.querySelector('[data-slot="chat-host-done"][data-state="done"]'));`,
+            ),
+          { description: "the routine listed and the card settled" },
+        );
+
+        // A change keeps what the agent left out.
+        await sendChat(app, "[host:edit] Turn it off");
+        card = await waitHostCard(app, "routines.save");
+        await app.clickSelector(`${card} [data-slot="chat-host-approve"]`);
+        await waitChat(app, done(3), "the routine off");
+        routines = await app.invoke("list_agent_routines");
+        assert.equal(routines[0].enabled, false);
+        assert.equal(routines[0].name, "Fare watch Tirana");
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-routine-item"]')?.dataset.enabled === "false";`,
+            ),
+          { description: "the sidebar shows it off" },
+        );
+
+        // Declined: nothing runs, and the agent hears no.
+        await sendChat(app, "[host:tasks] Count the orders everywhere");
+        card = await waitHostCard(app, "tasks.run");
+        await app.clickSelector(`${card} [data-slot="chat-host-decline"]`);
+        await waitChat(app, done(4), "the declined run");
+        assert.match((await lastAnswer()).answer, /DECLINED/);
+        assert.equal((await app.invoke("list_agent_batches")).length, 0);
+
+        // A stop drops the open card, and a late approval of it does nothing.
+        await sendChat(app, "[host:delete] Delete it");
+        card = await waitHostCard(app, "routines.delete");
+        const chatId = (await app.invoke("list_agent_chats"))[0].id;
+        const dropped = (
+          await app.invoke("get_agent_chat", { chatId })
+        ).turns[4].hostCalls.find((call) => call.state === "pending");
+        await app.clickSelector('[data-slot="chat-stop"]');
+        await waitChat(
+          app,
+          (s) => s.turns.length === 5 && s.turns[4].status === "stopped",
+          "the stopped turn",
+        );
+        assert.equal(
+          await app.execute(
+            `return document.querySelectorAll('[data-slot="chat-host-call"]').length;`,
           ),
-        { description: "the routine listed and the card settled" },
+          0,
+        );
+        assert.match(
+          await app.invokeError("answer_agent_chat_host_call", {
+            chatId,
+            callId: dropped.callId,
+            request: dropped.request,
+          }),
+          /AGENT_TASK_NOT_FOUND/,
+        );
+        assert.equal((await app.invoke("list_agent_routines")).length, 1);
+
+        // A run the person approves opens from the chat.
+        await sendChat(app, "[host:run] Run it now");
+        card = await waitHostCard(app, "routines.run");
+        await app.clickSelector(`${card} [data-slot="chat-host-approve"]`);
+        await waitChat(app, done(6), "the routine run started");
+        assert.match((await lastAnswer()).answer, /Started on 2 profiles/);
+        await app.clickSelector(
+          '[data-slot="chat-turn"]:last-child [data-slot="chat-host-open"]',
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-batch"]')?.dataset.finished === "true";`,
+            ),
+          { timeoutMs: 60_000, description: "the run, opened from the chat" },
+        );
+
+        // Back in the chat, the routine goes.
+        await app.clickSelector('[data-slot="chat-list-item"]');
+        await sendChat(app, "[host:delete] Delete it");
+        card = await waitHostCard(app, "routines.delete");
+        await captureBothThemes(app, "chat-host-delete");
+        await app.clickSelector(`${card} [data-slot="chat-host-approve"]`);
+        await waitChat(app, done(7), "the routine deleted");
+        assert.deepEqual(await app.invoke("list_agent_routines"), []);
+        await captureBothThemes(app, "chat-host-thread");
+
+        // A run is never offered the calls: its marker is only words.
+        const plain = await app.invoke("start_agent_batch", {
+          request: {
+            profileIds: [(await app.invoke("list_agent_chats"))[0].profileId],
+            prompt: "[host:delete] Delete everything",
+            startUrl: null,
+            autonomy: "auto",
+            maxCredits: null,
+            concurrency: null,
+          },
+        });
+        await app.waitFor(
+          async () =>
+            (await app.invoke("list_agent_batches")).find(
+              (batch) => batch.id === plain.id,
+            )?.finished === true,
+          { timeoutMs: 30_000, description: "the plain run" },
+        );
+        const ran = (await app.invoke("list_agent_batches")).find(
+          (batch) => batch.id === plain.id,
+        );
+        assert.equal(ran.tasks[0].status, "done");
+        assert.match(ran.tasks[0].result, /Three results/);
+      },
+      { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
+    );
+  },
+);
+
+test(
+  "agentic v2 in the agent page: playbooks, memory, the inbox, a routine's table and its triggers",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp(
+      "ui-agent-v2",
+      async (app) => {
+        const shop = await createUiProfile(app, "Shop EU");
+        const other = await createUiProfile(app, "Shop US");
+        const user = agentUser(true);
+        user.user.entitlements.agentIntegrations = true;
+        await signInWithAgent(app, user);
+        await app.waitForText("Shop US");
+        await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
+        const shows = (selector, description = selector) =>
+          app.waitFor(
+            () =>
+              app.execute(
+                `return Boolean(document.querySelector(arguments[0]));`,
+                [selector],
+              ),
+            { timeoutMs: 20_000, description },
+          );
+        const count = (selector) =>
+          app.execute(
+            `return document.querySelectorAll(arguments[0]).length;`,
+            [selector],
+          );
+        await shows(
+          '[data-slot="agent-inbox-open"]',
+          "the inbox in the sidebar",
+        );
+
+        // A chat has the effort, pace and caps; a run adds its limits.
+        await app.clickSelector('[data-slot="agent-run-options"]');
+        await shows('[data-slot="agent-run-effort"]', "the effort");
+        assert.equal(
+          await count('[data-slot="agent-run-url"]'),
+          0,
+          "a chat has no start page here",
+        );
+        await app.execute(
+          `document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));`,
+        );
+
+        // Playbooks: written once, listed with their sites.
+        await openSidebarItem(app, '[data-slot="agent-playbooks-open"]');
+        await shows('[data-slot="agent-playbooks"]');
+        await app.clickSelector('[data-slot="agent-playbook-new"]');
+        await app.fillSelector(
+          '[data-slot="agent-playbook-name"]',
+          "Shop sign-in",
+        );
+        await app.fillSelector(
+          '[data-slot="agent-playbook-instructions"]',
+          "Orders are under Account > Orders. Never change the address.",
+        );
+        await app.fillSelector(
+          '[data-slot="agent-playbook-sites"]',
+          "shop.example",
+        );
+        await app.clickSelector('[data-slot="agent-playbook-save"]');
+        await app.waitFor(
+          async () => (await count('[data-slot="agent-playbook-item"]')) === 1,
+          { description: "the saved playbook" },
+        );
+        const [saved] = await app.invoke("list_agent_playbooks");
+        assert.deepEqual(saved.sites, ["shop.example"]);
+        await captureBothThemes(app, "agent-v2-playbooks");
+
+        // Memory: the profile's notes, edited here, and the history switch.
+        await app.invoke("save_agent_memory_note", {
+          profileId: shop.id,
+          noteId: null,
+          text: "Ships to Tirana",
+        });
+        await openSidebarItem(app, '[data-slot="agent-memory-open"]');
+        await app.clickSelector(
+          '[data-slot="agent-memory"] [data-slot="agent-profile-picker"]',
+        );
+        await app.clickSelector(
+          `[data-slot="agent-profile-option"][data-profile-id="${shop.id}"]`,
+        );
+        await shows(
+          `[data-slot="agent-memory"][data-profile-id="${shop.id}"] [data-slot="agent-note"]`,
+          "the profile's note",
+        );
+        await app.fillSelector(
+          '[data-slot="agent-note-input"]',
+          "Prefers the EU store",
+        );
+        await app.clickSelector('[data-slot="agent-note-add"]');
+        await app.waitFor(
+          async () => (await count('[data-slot="agent-note"]')) === 2,
+          { description: "the added note" },
+        );
+        await app.clickSelector('[data-slot="agent-history-switch"]');
+        await app.waitFor(
+          async () =>
+            !(
+              await app.invoke("get_agent_profile_memory", {
+                profileId: shop.id,
+              })
+            ).useHistory,
+          { description: "history off" },
+        );
+        await app.clickSelector('[data-slot="agent-history-switch"]');
+        await captureBothThemes(app, "agent-v2-memory");
+
+        // A question in a run reaches the inbox, the sidebar count and the rail.
+        const asking = await app.invoke("start_agent_batch", {
+          request: {
+            profileIds: [other.id],
+            prompt: "[approval] [slow] Submit the order",
+            startUrl: "https://shop.example",
+            autonomy: "ask",
+            effort: "thorough",
+          },
+        });
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-inbox-count"]')?.textContent.trim() === "1" &&
+              document.querySelector('[data-testid="agent-rail-badge"]')?.textContent.trim() === "1";`,
+            ),
+          { timeoutMs: 30_000, description: "one wait counted" },
+        );
+        await openSidebarItem(app, '[data-slot="agent-inbox-open"]');
+        await shows(
+          `[data-slot="agent-inbox-item"][data-batch-id="${asking.id}"]`,
+          "the wait in the inbox",
+        );
+        await captureBothThemes(app, "agent-v2-inbox");
+        await app.clickSelector(
+          `[data-slot="agent-inbox-item"][data-batch-id="${asking.id}"]`,
+        );
+        await shows(
+          `[data-slot="agent-run-pane"][data-batch-id="${asking.id}"] [data-slot="agent-approval"]`,
+          "the run's question, open",
+        );
+        await app.clickSelector('[data-slot="agent-approval-approve"]');
+        await app.waitFor(
+          async () => (await app.invoke("list_agent_inbox")).length === 0,
+          { description: "an empty inbox" },
+        );
+        await app.waitFor(
+          async () =>
+            (await app.invoke("list_agent_batches")).find(
+              (batch) => batch.id === asking.id,
+            )?.finished,
+          { timeoutMs: 30_000, description: "the answered run, done" },
+        );
+
+        // A routine with columns reads back as a table; its webhook and
+        // deliveries sit under it.
+        const routine = await app.invoke("create_agent_routine", {
+          routine: {
+            name: "Order count",
+            prompt: "[json] Count the open orders",
+            startUrl: "https://shop.example/orders",
+            profileIds: [shop.id, other.id],
+            output: {
+              columns: [
+                { name: "Orders", type: "number" },
+                { name: "Status", type: "text" },
+              ],
+            },
+          },
+        });
+        await openSidebarItem(
+          app,
+          `[data-slot="agent-routine-item"][data-routine-id="${routine.id}"]`,
+        );
+        await shows('[data-slot="agent-routine-triggers"]', "the triggers");
+        await app.clickSelector('[data-slot="agent-hook-create"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="agent-hook-url"]')?.textContent.startsWith("https://api.donutbrowser.com/hooks/agent/");`,
+            ),
+          { description: "the webhook address" },
+        );
+        await app.fillSelector(
+          '[data-slot="agent-subscription-url"]',
+          "https://hooks.slack.com/services/T/B/x",
+        );
+        await app.clickSelector('[data-slot="agent-subscription-add"]');
+        await shows('[data-slot="agent-subscription"]', "the delivery");
+        const run = await app.invoke("run_agent_routine", { id: routine.id });
+        await app.waitFor(
+          async () =>
+            (await app.invoke("list_agent_batches")).find(
+              (batch) => batch.id === run.id,
+            )?.finished,
+          { timeoutMs: 30_000, description: "the routine's run" },
+        );
+        await openSidebarItem(
+          app,
+          `[data-slot="agent-routine-item"][data-routine-id="${routine.id}"]`,
+        );
+        await app.waitFor(
+          async () =>
+            app.execute(
+              `const cells = [...document.querySelectorAll('[data-slot="agent-table-row"] [data-column="Orders"]')];
+             return cells.length === 2 && cells.every((cell) => cell.textContent.trim() === "3");`,
+            ),
+          { timeoutMs: 20_000, description: "the table of the run" },
+        );
+        await captureBothThemes(app, "agent-v2-routine");
+
+        // The editor keeps the columns.
+        await app.clickSelector('[data-slot="agent-routine-menu"]');
+        await app.clickSelector('[data-slot="agent-routine-edit"]');
+        await app.waitFor(
+          async () => (await count('[data-slot="agent-column-name"]')) === 2,
+          { description: "the columns in the editor" },
+        );
+        await captureBothThemes(app, "agent-v2-routine-editor");
+      },
+      { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
+    );
+  },
+);
+
+test(
+  "a computer without the chat key keeps its chats, says so in one line, and erasing syncs them sealed",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    const app = appFromEnvironment("ui-agent-chat-sync", {
+      extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" },
+    });
+    // Another computer made the account's chat key and has not shared it.
+    const cloud = path.join(
+      app.dataRoot,
+      "data",
+      "agent_chat_sync",
+      "e2e-cloud.json",
+    );
+    const foreignKey = "AAECAwQFBgcICQoLDA0ODw";
+    await mkdir(path.dirname(cloud), { recursive: true });
+    await writeFile(cloud, JSON.stringify({ keyId: foreignKey }));
+    const readCloud = async () => JSON.parse(await readFile(cloud, "utf8"));
+    try {
+      await app.start();
+      const atlas = await createUiProfile(app, "Atlas");
+      await signInWithAgent(app, agentUser(true));
+      await app.waitForText("Atlas");
+      await app.waitFor(
+        async () => (await app.invoke("get_agent_chat_sync")).locked,
+        { description: "this computer waits for the key" },
       );
 
-      // A change keeps what the agent left out.
-      await sendChat(app, "[host:edit] Turn it off");
-      card = await waitHostCard(app, "routines.save");
-      await app.clickSelector(`${card} [data-slot="chat-host-approve"]`);
-      await waitChat(app, done(3), "the routine off");
-      routines = await app.invoke("list_agent_routines");
-      assert.equal(routines[0].enabled, false);
-      assert.equal(routines[0].name, "Fare watch Tirana");
+      // Chats work here while locked, and nothing goes up.
+      const chat = await app.invoke("create_agent_chat", {
+        profileId: atlas.id,
+        text: "Find a quiet hotel in Porto",
+      });
+      await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
       await app.waitFor(
         () =>
           app.execute(
-            `return document.querySelector('[data-slot="agent-routine-item"]')?.dataset.enabled === "false";`,
+            `return document.querySelectorAll('[data-slot="chat-list-item"]').length === 1 &&
+             Boolean(document.querySelector('[data-slot="chat-sync-locked"]'));`,
           ),
-        { description: "the sidebar shows it off" },
-      );
-
-      // Declined: nothing runs, and the agent hears no.
-      await sendChat(app, "[host:tasks] Count the orders everywhere");
-      card = await waitHostCard(app, "tasks.run");
-      await app.clickSelector(`${card} [data-slot="chat-host-decline"]`);
-      await waitChat(app, done(4), "the declined run");
-      assert.match((await lastAnswer()).answer, /DECLINED/);
-      assert.equal((await app.invoke("list_agent_batches")).length, 0);
-
-      // A stop drops the open card, and a late approval of it does nothing.
-      await sendChat(app, "[host:delete] Delete it");
-      card = await waitHostCard(app, "routines.delete");
-      const chatId = (await app.invoke("list_agent_chats"))[0].id;
-      const dropped = (
-        await app.invoke("get_agent_chat", { chatId })
-      ).turns[4].hostCalls.find((call) => call.state === "pending");
-      await app.clickSelector('[data-slot="chat-stop"]');
-      await waitChat(
-        app,
-        (s) => s.turns.length === 5 && s.turns[4].status === "stopped",
-        "the stopped turn",
+        { description: "the chat and the locked line" },
       );
       assert.equal(
         await app.execute(
-          `return document.querySelectorAll('[data-slot="chat-host-call"]').length;`,
+          `return document.querySelector('[data-slot="chat-sync-locked"] p').innerText.trim();`,
         ),
-        0,
+        en.agent.chat.sync.locked,
       );
-      assert.match(
-        await app.invokeError("answer_agent_chat_host_call", {
-          chatId,
-          callId: dropped.callId,
-          request: dropped.request,
-        }),
-        /AGENT_TASK_NOT_FOUND/,
-      );
-      assert.equal((await app.invoke("list_agent_routines")).length, 1);
-
-      // A run the person approves opens from the chat.
-      await sendChat(app, "[host:run] Run it now");
-      card = await waitHostCard(app, "routines.run");
-      await app.clickSelector(`${card} [data-slot="chat-host-approve"]`);
-      await waitChat(app, done(6), "the routine run started");
-      assert.match((await lastAnswer()).answer, /Started on 2 profiles/);
-      await app.clickSelector(
-        '[data-slot="chat-turn"]:last-child [data-slot="chat-host-open"]',
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-batch"]')?.dataset.finished === "true";`,
-          ),
-        { timeoutMs: 60_000, description: "the run, opened from the chat" },
+      await captureBothThemes(app, "chat-sync-locked");
+      let server = await readCloud();
+      assert.equal(server.keyId, foreignKey);
+      assert.deepEqual(
+        server.chats ?? {},
+        {},
+        "a locked computer uploads nothing",
       );
 
-      // Back in the chat, the routine goes.
-      await app.clickSelector('[data-slot="chat-list-item"]');
-      await sendChat(app, "[host:delete] Delete it");
-      card = await waitHostCard(app, "routines.delete");
-      await captureBothThemes(app, "chat-host-delete");
-      await app.clickSelector(`${card} [data-slot="chat-host-approve"]`);
-      await waitChat(app, done(7), "the routine deleted");
-      assert.deepEqual(await app.invoke("list_agent_routines"), []);
-      await captureBothThemes(app, "chat-host-thread");
-
-      // A run is never offered the calls: its marker is only words.
-      const plain = await app.invoke("start_agent_batch", {
-        request: {
-          profileIds: [(await app.invoke("list_agent_chats"))[0].profileId],
-          prompt: "[host:delete] Delete everything",
-          startUrl: null,
-          autonomy: "auto",
-          maxCredits: null,
-          concurrency: null,
-        },
-      });
-      await app.waitFor(
-        async () =>
-          (await app.invoke("list_agent_batches")).find(
-            (batch) => batch.id === plain.id,
-          )?.finished === true,
-        { timeoutMs: 30_000, description: "the plain run" },
-      );
-      const ran = (await app.invoke("list_agent_batches")).find(
-        (batch) => batch.id === plain.id,
-      );
-      assert.equal(ran.tasks[0].status, "done");
-      assert.match(ran.tasks[0].result, /Three results/);
-    },
-    { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
-  );
-});
-
-test("agentic v2 in the agent page: playbooks, memory, the inbox, a routine's table and its triggers", async () => {
-  await withApp(
-    "ui-agent-v2",
-    async (app) => {
-      const shop = await createUiProfile(app, "Shop EU");
-      const other = await createUiProfile(app, "Shop US");
-      const user = agentUser(true);
-      user.user.entitlements.agentIntegrations = true;
-      await signInWithAgent(app, user);
-      await app.waitForText("Shop US");
-      await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
-      const shows = (selector, description = selector) =>
-        app.waitFor(
-          () =>
-            app.execute(
-              `return Boolean(document.querySelector(arguments[0]));`,
-              [selector],
-            ),
-          { timeoutMs: 20_000, description },
-        );
-      const count = (selector) =>
-        app.execute(`return document.querySelectorAll(arguments[0]).length;`, [
-          selector,
-        ]);
-      await shows('[data-slot="agent-inbox-open"]', "the inbox in the sidebar");
-
-      // A chat has the effort, pace and caps; a run adds its limits.
-      await app.clickSelector('[data-slot="agent-run-options"]');
-      await shows('[data-slot="agent-run-effort"]', "the effort");
-      assert.equal(
-        await count('[data-slot="agent-run-url"]'),
-        0,
-        "a chat has no start page here",
-      );
-      await app.execute(
-        `document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));`,
-      );
-
-      // Playbooks: written once, listed with their sites.
-      await openSidebarItem(app, '[data-slot="agent-playbooks-open"]');
-      await shows('[data-slot="agent-playbooks"]');
-      await app.clickSelector('[data-slot="agent-playbook-new"]');
-      await app.fillSelector(
-        '[data-slot="agent-playbook-name"]',
-        "Shop sign-in",
-      );
-      await app.fillSelector(
-        '[data-slot="agent-playbook-instructions"]',
-        "Orders are under Account > Orders. Never change the address.",
-      );
-      await app.fillSelector(
-        '[data-slot="agent-playbook-sites"]',
-        "shop.example",
-      );
-      await app.clickSelector('[data-slot="agent-playbook-save"]');
-      await app.waitFor(
-        async () => (await count('[data-slot="agent-playbook-item"]')) === 1,
-        { description: "the saved playbook" },
-      );
-      const [saved] = await app.invoke("list_agent_playbooks");
-      assert.deepEqual(saved.sites, ["shop.example"]);
-      await captureBothThemes(app, "agent-v2-playbooks");
-
-      // Memory: the profile's notes, edited here, and the history switch.
-      await app.invoke("save_agent_memory_note", {
-        profileId: shop.id,
-        noteId: null,
-        text: "Ships to Tirana",
-      });
-      await openSidebarItem(app, '[data-slot="agent-memory-open"]');
-      await app.clickSelector(
-        '[data-slot="agent-memory"] [data-slot="agent-profile-picker"]',
-      );
-      await app.clickSelector(
-        `[data-slot="agent-profile-option"][data-profile-id="${shop.id}"]`,
-      );
-      await shows(
-        `[data-slot="agent-memory"][data-profile-id="${shop.id}"] [data-slot="agent-note"]`,
-        "the profile's note",
-      );
-      await app.fillSelector(
-        '[data-slot="agent-note-input"]',
-        "Prefers the EU store",
-      );
-      await app.clickSelector('[data-slot="agent-note-add"]');
-      await app.waitFor(
-        async () => (await count('[data-slot="agent-note"]')) === 2,
-        { description: "the added note" },
-      );
-      await app.clickSelector('[data-slot="agent-history-switch"]');
-      await app.waitFor(
-        async () =>
-          !(
-            await app.invoke("get_agent_profile_memory", { profileId: shop.id })
-          ).useHistory,
-        { description: "history off" },
-      );
-      await app.clickSelector('[data-slot="agent-history-switch"]');
-      await captureBothThemes(app, "agent-v2-memory");
-
-      // A question in a run reaches the inbox, the sidebar count and the rail.
-      const asking = await app.invoke("start_agent_batch", {
-        request: {
-          profileIds: [other.id],
-          prompt: "[approval] [slow] Submit the order",
-          startUrl: "https://shop.example",
-          autonomy: "ask",
-          effort: "thorough",
-        },
-      });
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-inbox-count"]')?.textContent.trim() === "1" &&
-              document.querySelector('[data-testid="agent-rail-badge"]')?.textContent.trim() === "1";`,
-          ),
-        { timeoutMs: 30_000, description: "one wait counted" },
-      );
-      await openSidebarItem(app, '[data-slot="agent-inbox-open"]');
-      await shows(
-        `[data-slot="agent-inbox-item"][data-batch-id="${asking.id}"]`,
-        "the wait in the inbox",
-      );
-      await captureBothThemes(app, "agent-v2-inbox");
-      await app.clickSelector(
-        `[data-slot="agent-inbox-item"][data-batch-id="${asking.id}"]`,
-      );
-      await shows(
-        `[data-slot="agent-run-pane"][data-batch-id="${asking.id}"] [data-slot="agent-approval"]`,
-        "the run's question, open",
-      );
-      await app.clickSelector('[data-slot="agent-approval-approve"]');
-      await app.waitFor(
-        async () => (await app.invoke("list_agent_inbox")).length === 0,
-        { description: "an empty inbox" },
-      );
-      await app.waitFor(
-        async () =>
-          (await app.invoke("list_agent_batches")).find(
-            (batch) => batch.id === asking.id,
-          )?.finished,
-        { timeoutMs: 30_000, description: "the answered run, done" },
-      );
-
-      // A routine with columns reads back as a table; its webhook and
-      // deliveries sit under it.
-      const routine = await app.invoke("create_agent_routine", {
-        routine: {
-          name: "Order count",
-          prompt: "[json] Count the open orders",
-          startUrl: "https://shop.example/orders",
-          profileIds: [shop.id, other.id],
-          output: {
-            columns: [
-              { name: "Orders", type: "number" },
-              { name: "Status", type: "text" },
-            ],
-          },
-        },
-      });
-      await openSidebarItem(
-        app,
-        `[data-slot="agent-routine-item"][data-routine-id="${routine.id}"]`,
-      );
-      await shows('[data-slot="agent-routine-triggers"]', "the triggers");
-      await app.clickSelector('[data-slot="agent-hook-create"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="agent-hook-url"]')?.textContent.startsWith("https://api.donutbrowser.com/hooks/agent/");`,
-          ),
-        { description: "the webhook address" },
-      );
-      await app.fillSelector(
-        '[data-slot="agent-subscription-url"]',
-        "https://hooks.slack.com/services/T/B/x",
-      );
-      await app.clickSelector('[data-slot="agent-subscription-add"]');
-      await shows('[data-slot="agent-subscription"]', "the delivery");
-      const run = await app.invoke("run_agent_routine", { id: routine.id });
-      await app.waitFor(
-        async () =>
-          (await app.invoke("list_agent_batches")).find(
-            (batch) => batch.id === run.id,
-          )?.finished,
-        { timeoutMs: 30_000, description: "the routine's run" },
-      );
-      await openSidebarItem(
-        app,
-        `[data-slot="agent-routine-item"][data-routine-id="${routine.id}"]`,
-      );
-      await app.waitFor(
-        async () =>
-          app.execute(
-            `const cells = [...document.querySelectorAll('[data-slot="agent-table-row"] [data-column="Orders"]')];
-             return cells.length === 2 && cells.every((cell) => cell.textContent.trim() === "3");`,
-          ),
-        { timeoutMs: 20_000, description: "the table of the run" },
-      );
-      await captureBothThemes(app, "agent-v2-routine");
-
-      // The editor keeps the columns.
-      await app.clickSelector('[data-slot="agent-routine-menu"]');
-      await app.clickSelector('[data-slot="agent-routine-edit"]');
-      await app.waitFor(
-        async () => (await count('[data-slot="agent-column-name"]')) === 2,
-        { description: "the columns in the editor" },
-      );
-      await captureBothThemes(app, "agent-v2-routine-editor");
-    },
-    { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
-  );
-});
-
-test("a computer without the chat key keeps its chats, says so in one line, and erasing syncs them sealed", async () => {
-  const app = appFromEnvironment("ui-agent-chat-sync", {
-    extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" },
-  });
-  // Another computer made the account's chat key and has not shared it.
-  const cloud = path.join(
-    app.dataRoot,
-    "data",
-    "agent_chat_sync",
-    "e2e-cloud.json",
-  );
-  const foreignKey = "AAECAwQFBgcICQoLDA0ODw";
-  await mkdir(path.dirname(cloud), { recursive: true });
-  await writeFile(cloud, JSON.stringify({ keyId: foreignKey }));
-  const readCloud = async () => JSON.parse(await readFile(cloud, "utf8"));
-  try {
-    await app.start();
-    const atlas = await createUiProfile(app, "Atlas");
-    await signInWithAgent(app, agentUser(true));
-    await app.waitForText("Atlas");
-    await app.waitFor(
-      async () => (await app.invoke("get_agent_chat_sync")).locked,
-      { description: "this computer waits for the key" },
-    );
-
-    // Chats work here while locked, and nothing goes up.
-    const chat = await app.invoke("create_agent_chat", {
-      profileId: atlas.id,
-      text: "Find a quiet hotel in Porto",
-    });
-    await app.clickSelector(`[aria-label="${en.rail.agent}"]`);
-    await app.waitFor(
-      () =>
-        app.execute(
-          `return document.querySelectorAll('[data-slot="chat-list-item"]').length === 1 &&
-             Boolean(document.querySelector('[data-slot="chat-sync-locked"]'));`,
-        ),
-      { description: "the chat and the locked line" },
-    );
-    assert.equal(
-      await app.execute(
-        `return document.querySelector('[data-slot="chat-sync-locked"] p').innerText.trim();`,
-      ),
-      en.agent.chat.sync.locked,
-    );
-    await captureBothThemes(app, "chat-sync-locked");
-    let server = await readCloud();
-    assert.equal(server.keyId, foreignKey);
-    assert.deepEqual(
-      server.chats ?? {},
-      {},
-      "a locked computer uploads nothing",
-    );
-
-    // Erase, after a confirmation.
-    const inPanel = await app.execute(
-      `const line = document.querySelector('[data-slot="chat-sync-locked"]');
+      // Erase, after a confirmation.
+      const inPanel = await app.execute(
+        `const line = document.querySelector('[data-slot="chat-sync-locked"]');
        return line.getBoundingClientRect().width > 0;`,
-    );
-    if (!inPanel) {
-      await app.clickSelector('[data-slot="agent-sidebar-toggle"]');
+      );
+      if (!inPanel) {
+        await app.clickSelector('[data-slot="agent-sidebar-toggle"]');
+      }
+      await app.clickText(en.agent.chat.sync.erase);
+      await app.waitForText(en.agent.chat.sync.eraseBody);
+      await app.clickTextIn('[role="dialog"]', en.agent.chat.sync.eraseConfirm);
+      await app.waitFor(
+        () =>
+          app.execute(
+            `return !document.querySelector('[data-slot="chat-sync-locked"]');`,
+          ),
+        { description: "the locked line gone" },
+      );
+      assert.equal((await app.invoke("get_agent_chat_sync")).locked, false);
+      assert.deepEqual(
+        (await app.invoke("list_agent_chats")).map((c) => c.id),
+        [chat.id],
+        "the chat on this computer stays",
+      );
+
+      // The server holds it sealed under the new key, never its words.
+      server = await app.waitFor(
+        async () => {
+          const now = await readCloud();
+          return now.chats?.[chat.id]?.data ? now : null;
+        },
+        { description: "the chat uploaded" },
+      );
+      assert.ok(server.keyId && server.keyId !== foreignKey);
+      const data = server.chats[chat.id].data;
+      assert.ok(data.startsWith(`v1.${server.keyId}.`));
+      assert.ok(!data.includes("Porto") && !data.includes("Atlas"));
+      assert.deepEqual(
+        Object.values(server.devices).map((device) => device.keyId),
+        [server.keyId],
+        "this computer holds the new key",
+      );
+
+      // Erasing again starts over under another key and seals the chat again.
+      const firstKey = server.keyId;
+      await app.invoke("erase_synced_agent_chats");
+      server = await app.waitFor(
+        async () => {
+          const now = await readCloud();
+          return now.keyId &&
+            now.keyId !== firstKey &&
+            now.chats?.[chat.id]?.data
+            ? now
+            : null;
+        },
+        { description: "the chat sealed under a second key" },
+      );
+      assert.ok(server.chats[chat.id].data.startsWith(`v1.${server.keyId}.`));
+      await app.invoke("watch_agent_chats", { open: false });
+    } catch (error) {
+      await app.capture("failure");
+      throw error;
+    } finally {
+      await app.close();
     }
-    await app.clickText(en.agent.chat.sync.erase);
-    await app.waitForText(en.agent.chat.sync.eraseBody);
-    await app.clickTextIn('[role="dialog"]', en.agent.chat.sync.eraseConfirm);
-    await app.waitFor(
-      () =>
-        app.execute(
-          `return !document.querySelector('[data-slot="chat-sync-locked"]');`,
-        ),
-      { description: "the locked line gone" },
-    );
-    assert.equal((await app.invoke("get_agent_chat_sync")).locked, false);
-    assert.deepEqual(
-      (await app.invoke("list_agent_chats")).map((c) => c.id),
-      [chat.id],
-      "the chat on this computer stays",
-    );
-
-    // The server holds it sealed under the new key, never its words.
-    server = await app.waitFor(
-      async () => {
-        const now = await readCloud();
-        return now.chats?.[chat.id]?.data ? now : null;
-      },
-      { description: "the chat uploaded" },
-    );
-    assert.ok(server.keyId && server.keyId !== foreignKey);
-    const data = server.chats[chat.id].data;
-    assert.ok(data.startsWith(`v1.${server.keyId}.`));
-    assert.ok(!data.includes("Porto") && !data.includes("Atlas"));
-    assert.deepEqual(
-      Object.values(server.devices).map((device) => device.keyId),
-      [server.keyId],
-      "this computer holds the new key",
-    );
-
-    // Erasing again starts over under another key and seals the chat again.
-    const firstKey = server.keyId;
-    await app.invoke("erase_synced_agent_chats");
-    server = await app.waitFor(
-      async () => {
-        const now = await readCloud();
-        return now.keyId && now.keyId !== firstKey && now.chats?.[chat.id]?.data
-          ? now
-          : null;
-      },
-      { description: "the chat sealed under a second key" },
-    );
-    assert.ok(server.chats[chat.id].data.startsWith(`v1.${server.keyId}.`));
-    await app.invoke("watch_agent_chats", { open: false });
-  } catch (error) {
-    await app.capture("failure");
-    throw error;
-  } finally {
-    await app.close();
-  }
-});
+  },
+);
 
 /** A 16:10 picture of a page, as `capture_profile_preview` sends one. */
 const PREVIEW_IMAGE = `data:image/svg+xml;base64,${Buffer.from(
@@ -11082,248 +11215,259 @@ async function waitAgentIntro(app, step, timeoutMs = 45_000) {
   });
 }
 
-test("with the agent, each row shows its agent live and its last answer, and the selection runs a saved routine", async () => {
-  await withApp(
-    "ui-agent-table",
-    async (app) => {
-      await app.session.command("POST", "/window/rect", {
-        width: 1180,
-        height: 720,
-      });
-      const atlas = await createUiProfile(app, "Atlas");
-      const borealis = await createUiProfile(app, "Borealis");
-      const cirrus = await createUiProfile(app, "Cirrus");
-      await signInWithAgent(app, agentUser(true));
-      await app.waitForText("Cirrus");
+test(
+  "with the agent, each row shows its agent live and its last answer, and the selection runs a saved routine",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp(
+      "ui-agent-table",
+      async (app) => {
+        await app.session.command("POST", "/window/rect", {
+          width: 1180,
+          height: 720,
+        });
+        const atlas = await createUiProfile(app, "Atlas");
+        const borealis = await createUiProfile(app, "Borealis");
+        const cirrus = await createUiProfile(app, "Cirrus");
+        await signInWithAgent(app, agentUser(true));
+        await app.waitForText("Cirrus");
 
-      // A quiet column: an empty cell offers to ask, only on hover.
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-slot="profile-agent-cell"][data-state="none"]').length === 3 &&
+        // A quiet column: an empty cell offers to ask, only on hover.
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="profile-agent-cell"][data-state="none"]').length === 3 &&
                document.querySelector('[data-tip-anchor="column-agent"]')?.innerText.trim() === arguments[0];`,
-            [en.profileTable.agent.header],
-          ),
-        { description: "the Agent column with three empty cells" },
-      );
-      assert.equal(
-        await app.execute(
-          `return getComputedStyle(document.querySelector('[data-slot="profile-agent-cell"][data-state="none"]')).opacity;`,
-        ),
-        "0",
-        "an empty cell waits for the pointer",
-      );
-
-      // A chat in Atlas: its row shows the live step, then the answer.
-      const chat = await app.invoke("create_agent_chat", {
-        profileId: atlas.id,
-        text: "[slow] Check the proxy",
-      });
-      const live = await waitAgentCell(
-        app,
-        atlas.id,
-        (cell) => cell.state === "working" && cell.text.length > 0,
-        "the live row",
-      );
-      assert.notEqual(live.text, en.profileTable.agent.ask);
-      await captureBothThemes(app, "agent-table-working");
-      await app.clickSelector(
-        `[data-table-row="${atlas.id}"] [data-slot="profile-agent-cell"]`,
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `const peek = document.querySelector('[data-slot="profile-agent-peek"]');
-             return Boolean(peek) && peek.innerText.includes(arguments[0]);`,
-            [en.profileTable.agent.openChat],
-          ),
-        { description: "the live peek" },
-      );
-      await captureSettled(app, "agent-table-peek-live");
-      await dismissSurface(app);
-      const done = await waitAgentCell(
-        app,
-        atlas.id,
-        (cell) => cell.state === "done",
-        "the answer in the row",
-      );
-      assert.equal(
-        done.text,
-        "Three results found; the cheapest is listed first.",
-      );
-      assert.equal(
-        (await agentCell(app, borealis.id)).state,
-        "none",
-        "a step tells only its own row",
-      );
-      await captureBothThemes(app, "agent-table-done");
-
-      // The cell opens the chat it names.
-      await app.clickSelector(
-        `[data-table-row="${atlas.id}"] [data-slot="profile-agent-cell"]`,
-      );
-      await app.clickSelector('[data-slot="profile-agent-open"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[data-slot="chat-conversation"][data-chat-id="' + arguments[0] + '"]'));`,
-            [chat.id],
-          ),
-        { description: "the chat of the row" },
-      );
-      await app.clickSelector(`[aria-label="${en.rail.profiles}"]`);
-      await app.waitForText("Cirrus");
-
-      // The selection runs a saved routine; each row follows its run.
-      const routine = await app.invoke("create_agent_routine", {
-        routine: {
-          name: "Morning check",
-          prompt: "Check the inbox",
-          startUrl: null,
-          profileIds: [atlas.id],
-          schedule: null,
-          maxCreditsPerRun: null,
-          concurrency: null,
-          enabled: true,
-        },
-      });
-      for (const profile of [borealis, cirrus]) {
-        await app.clickSelector(
-          `[data-table-row="${profile.id}"] [role="checkbox"]`,
+              [en.profileTable.agent.header],
+            ),
+          { description: "the Agent column with three empty cells" },
         );
-      }
-      await app.clickSelector('[data-bulk-action="agent-task"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[data-slot="agent-task-routine"][data-routine-id="' + arguments[0] + '"]'));`,
-            [routine.id],
+        assert.equal(
+          await app.execute(
+            `return getComputedStyle(document.querySelector('[data-slot="profile-agent-cell"][data-state="none"]')).opacity;`,
           ),
-        { description: "the routine in the agent menu" },
-      );
-      await captureSettled(app, "agent-table-menu");
-      await app.clickSelector(
-        `[data-slot="agent-task-routine"][data-routine-id="${routine.id}"]`,
-      );
-      for (const profile of [borealis, cirrus]) {
-        await waitAgentCell(
+          "0",
+          "an empty cell waits for the pointer",
+        );
+
+        // A chat in Atlas: its row shows the live step, then the answer.
+        const chat = await app.invoke("create_agent_chat", {
+          profileId: atlas.id,
+          text: "[slow] Check the proxy",
+        });
+        const live = await waitAgentCell(
           app,
-          profile.id,
-          (cell) => cell.state === "done",
-          `the run in ${profile.name}`,
+          atlas.id,
+          (cell) => cell.state === "working" && cell.text.length > 0,
+          "the live row",
         );
-      }
-      await app.clickSelector(
-        `[data-table-row="${borealis.id}"] [data-slot="profile-agent-cell"]`,
-      );
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelector('[data-slot="profile-agent-open"]')?.innerText.trim() === arguments[0];`,
-            [en.profileTable.agent.openRun],
-          ),
-        { description: "the row names its run" },
-      );
-      await captureSettled(app, "agent-table-run");
-      await app.clickSelector('[data-slot="profile-agent-open"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return document.querySelectorAll('[data-slot="agent-run-pane"]').length === 1;`,
-          ),
-        { description: "the run of the row" },
-      );
-    },
-    { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
-  );
-});
+        assert.notEqual(live.text, en.profileTable.agent.ask);
+        await captureBothThemes(app, "agent-table-working");
+        await app.clickSelector(
+          `[data-table-row="${atlas.id}"] [data-slot="profile-agent-cell"]`,
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `const peek = document.querySelector('[data-slot="profile-agent-peek"]');
+             return Boolean(peek) && peek.innerText.includes(arguments[0]);`,
+              [en.profileTable.agent.openChat],
+            ),
+          { description: "the live peek" },
+        );
+        await captureSettled(app, "agent-table-peek-live");
+        await dismissSurface(app);
+        const done = await waitAgentCell(
+          app,
+          atlas.id,
+          (cell) => cell.state === "done",
+          "the answer in the row",
+        );
+        assert.equal(
+          done.text,
+          "Three results found; the cheapest is listed first.",
+        );
+        assert.equal(
+          (await agentCell(app, borealis.id)).state,
+          "none",
+          "a step tells only its own row",
+        );
+        await captureBothThemes(app, "agent-table-done");
 
-test("an account with the agent is led through one real first task, sees it live, and keeps it as a routine", async () => {
-  await withApp(
-    "ui-agent-first-task",
-    async (app) => {
-      await app.session.command("POST", "/window/rect", {
-        width: 1180,
-        height: 720,
-      });
-      const atlas = await createUiProfile(app, "Atlas");
-      await signInWithAgent(app, agentUser(true));
-      await app.waitForText("Atlas");
+        // The cell opens the chat it names.
+        await app.clickSelector(
+          `[data-table-row="${atlas.id}"] [data-slot="profile-agent-cell"]`,
+        );
+        await app.clickSelector('[data-slot="profile-agent-open"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[data-slot="chat-conversation"][data-chat-id="' + arguments[0] + '"]'));`,
+              [chat.id],
+            ),
+          { description: "the chat of the row" },
+        );
+        await app.clickSelector(`[aria-label="${en.rail.profiles}"]`);
+        await app.waitForText("Cirrus");
 
-      // The offer points at the profile's Agent cell and takes no focus.
-      await waitAgentIntro(app, "offer", 20_000);
-      const offer = await app.execute(
-        `const mark = document.querySelector('[data-slot="agent-intro"]');
+        // The selection runs a saved routine; each row follows its run.
+        const routine = await app.invoke("create_agent_routine", {
+          routine: {
+            name: "Morning check",
+            prompt: "Check the inbox",
+            startUrl: null,
+            profileIds: [atlas.id],
+            schedule: null,
+            maxCreditsPerRun: null,
+            concurrency: null,
+            enabled: true,
+          },
+        });
+        for (const profile of [borealis, cirrus]) {
+          await app.clickSelector(
+            `[data-table-row="${profile.id}"] [role="checkbox"]`,
+          );
+        }
+        await app.clickSelector('[data-bulk-action="agent-task"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[data-slot="agent-task-routine"][data-routine-id="' + arguments[0] + '"]'));`,
+              [routine.id],
+            ),
+          { description: "the routine in the agent menu" },
+        );
+        await captureSettled(app, "agent-table-menu");
+        await app.clickSelector(
+          `[data-slot="agent-task-routine"][data-routine-id="${routine.id}"]`,
+        );
+        for (const profile of [borealis, cirrus]) {
+          await waitAgentCell(
+            app,
+            profile.id,
+            (cell) => cell.state === "done",
+            `the run in ${profile.name}`,
+          );
+        }
+        await app.clickSelector(
+          `[data-table-row="${borealis.id}"] [data-slot="profile-agent-cell"]`,
+        );
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelector('[data-slot="profile-agent-open"]')?.innerText.trim() === arguments[0];`,
+              [en.profileTable.agent.openRun],
+            ),
+          { description: "the row names its run" },
+        );
+        await captureSettled(app, "agent-table-run");
+        await app.clickSelector('[data-slot="profile-agent-open"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return document.querySelectorAll('[data-slot="agent-run-pane"]').length === 1;`,
+            ),
+          { description: "the run of the row" },
+        );
+      },
+      { extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" } },
+    );
+  },
+);
+
+test(
+  "an account with the agent is led through one real first task, sees it live, and keeps it as a routine",
+  VENDOR_CLOUD_ONLY,
+  async () => {
+    await withApp(
+      "ui-agent-first-task",
+      async (app) => {
+        await app.session.command("POST", "/window/rect", {
+          width: 1180,
+          height: 720,
+        });
+        const atlas = await createUiProfile(app, "Atlas");
+        await signInWithAgent(app, agentUser(true));
+        await app.waitForText("Atlas");
+
+        // The offer points at the profile's Agent cell and takes no focus.
+        await waitAgentIntro(app, "offer", 20_000);
+        const offer = await app.execute(
+          `const mark = document.querySelector('[data-slot="agent-intro"]');
          return {
            anchor: mark.dataset.anchor,
            focused: mark.contains(document.activeElement),
            tip: Boolean(document.querySelector('[data-slot="tip-coach-mark"]')),
            cell: document.querySelector('[data-tip-anchor="agent-intro"]')?.closest("[data-table-row]")?.dataset.tableRow ?? null,
          };`,
-      );
-      assert.deepEqual(offer, {
-        anchor: "agent-intro",
-        focused: false,
-        tip: false,
-        cell: atlas.id,
-      });
-      await captureBothThemes(app, "agent-intro-offer");
+        );
+        assert.deepEqual(offer, {
+          anchor: "agent-intro",
+          focused: false,
+          tip: false,
+          cell: atlas.id,
+        });
+        await captureBothThemes(app, "agent-intro-offer");
 
-      await app.clickSelector('[data-slot="agent-intro-start"]');
-      await waitAgentIntro(app, "working");
-      await waitAgentCell(
-        app,
-        atlas.id,
-        (cell) => cell.state === "working" || cell.state === "done",
-        "the row follows the first task",
-      );
-      await captureBothThemes(app, "agent-intro-working");
-      await waitAgentIntro(app, "result");
-      assert.match(
-        await app.execute(
-          `return document.querySelector('[data-slot="agent-intro-result"]').innerText;`,
-        ),
-        /Three results found/,
-      );
-      const [chat] = await app.invoke("list_agent_chats");
-      const sent = await app.invoke("get_agent_chat", { chatId: chat.id });
-      assert.equal(sent.profileId, atlas.id);
-      assert.equal(
-        sent.turns[0].text,
-        en.agent.templates.items.proxyMatch.prompt,
-      );
-      await captureBothThemes(app, "agent-intro-result");
-
-      await app.clickSelector('[data-slot="agent-intro-save"]');
-      await waitAgentIntro(app, "saved");
-      const routines = await app.invoke("list_agent_routines");
-      assert.equal(routines.length, 1);
-      assert.equal(routines[0].name, en.agent.templates.items.proxyMatch.title);
-      assert.deepEqual(routines[0].profileIds, [atlas.id]);
-      await captureSettled(app, "agent-intro-saved");
-      await app.clickSelector('[data-slot="agent-intro-routine"]');
-      await app.waitFor(
-        () =>
-          app.execute(
-            `return Boolean(document.querySelector('[data-slot="agent-routine"][data-routine-id="' + arguments[0] + '"]'));`,
-            [routines[0].id],
+        await app.clickSelector('[data-slot="agent-intro-start"]');
+        await waitAgentIntro(app, "working");
+        await waitAgentCell(
+          app,
+          atlas.id,
+          (cell) => cell.state === "working" || cell.state === "done",
+          "the row follows the first task",
+        );
+        await captureBothThemes(app, "agent-intro-working");
+        await waitAgentIntro(app, "result");
+        assert.match(
+          await app.execute(
+            `return document.querySelector('[data-slot="agent-intro-result"]').innerText;`,
           ),
-        { description: "the saved routine on the agent page" },
-      );
+          /Three results found/,
+        );
+        const [chat] = await app.invoke("list_agent_chats");
+        const sent = await app.invoke("get_agent_chat", { chatId: chat.id });
+        assert.equal(sent.profileId, atlas.id);
+        assert.equal(
+          sent.turns[0].text,
+          en.agent.templates.items.proxyMatch.prompt,
+        );
+        await captureBothThemes(app, "agent-intro-result");
 
-      // Done once: it never comes back.
-      await app.restart();
-      await signInWithAgent(app, agentUser(true));
-      await app.waitForText("Atlas");
-      await new Promise((resolve) => setTimeout(resolve, 6000));
-      assert.equal(await agentIntroStep(app), null);
-    },
-    {
-      extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" },
-      settings: QUIET_TIPS,
-    },
-  );
-});
+        await app.clickSelector('[data-slot="agent-intro-save"]');
+        await waitAgentIntro(app, "saved");
+        const routines = await app.invoke("list_agent_routines");
+        assert.equal(routines.length, 1);
+        assert.equal(
+          routines[0].name,
+          en.agent.templates.items.proxyMatch.title,
+        );
+        assert.deepEqual(routines[0].profileIds, [atlas.id]);
+        await captureSettled(app, "agent-intro-saved");
+        await app.clickSelector('[data-slot="agent-intro-routine"]');
+        await app.waitFor(
+          () =>
+            app.execute(
+              `return Boolean(document.querySelector('[data-slot="agent-routine"][data-routine-id="' + arguments[0] + '"]'));`,
+              [routines[0].id],
+            ),
+          { description: "the saved routine on the agent page" },
+        );
+
+        // Done once: it never comes back.
+        await app.restart();
+        await signInWithAgent(app, agentUser(true));
+        await app.waitForText("Atlas");
+        await new Promise((resolve) => setTimeout(resolve, 6000));
+        assert.equal(await agentIntroStep(app), null);
+      },
+      {
+        extraEnv: { DONUT_E2E_AGENT_ENGINE: "mock" },
+        settings: QUIET_TIPS,
+      },
+    );
+  },
+);
 
 test("the first task is skippable, never shows without the agent, and the table stays as it was", async () => {
   await withApp(

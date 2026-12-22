@@ -162,8 +162,14 @@ test("fresh app renders, completes onboarding, persists settings, and never touc
     "smoke-fresh",
     async (app) => {
       assert.equal(typeof (await app.session.title()), "string");
-      assert.match(await app.bodyText(), /New/);
-      await app.waitForText("No profiles yet");
+      // A first start speaks the system's language, not the suite's.
+      await app.waitFor(
+        () =>
+          app.execute(
+            `return Boolean(document.querySelector('[data-slot="new-button"]'));`,
+          ),
+        { description: "the Profiles page" },
+      );
 
       const initial = await app.invoke("get_app_settings");
       assert.equal(typeof initial.onboarding_completed, "boolean");
@@ -371,11 +377,15 @@ test("two isolated sessions run concurrently and do not share frontend or backen
     await Promise.all([first.start(), second.start()]);
     const firstSettings = await first.invoke("get_app_settings");
     await first.invoke("save_app_settings", {
-      settings: { ...firstSettings, theme: "dark", onboarding_completed: true },
+      settings: {
+        ...firstSettings,
+        theme: "light",
+        onboarding_completed: true,
+      },
     });
     const secondSettings = await second.invoke("get_app_settings");
-    assert.equal(secondSettings.theme, "system");
-    assert.notEqual(secondSettings.theme, "dark");
+    assert.equal(secondSettings.theme, firstSettings.theme);
+    assert.notEqual(secondSettings.theme, "light");
 
     await first.execute("localStorage.setItem('donut-e2e-only-a', 'yes');");
     assert.equal(

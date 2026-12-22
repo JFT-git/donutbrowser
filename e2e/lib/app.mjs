@@ -135,7 +135,8 @@ export class AppSession {
           )
         : []),
     ]);
-    if (this.onboardingCompleted) {
+    // A first start seeds only what its test asks for, such as the language.
+    if (this.onboardingCompleted || Object.keys(this.settings).length > 0) {
       const settingsFile = path.join(
         this.dataRoot,
         "data",
@@ -147,17 +148,19 @@ export class AppSession {
         settingsFile,
         `${JSON.stringify(
           {
-            language: "en",
-            onboarding_completed: true,
-            commercial_trial_acknowledged: true,
-            window_resize_warning_dismissed: true,
-            disable_auto_updates: true,
-            // A tip opening by itself mid-test is a modal nobody asked for;
-            // the tips suite turns it back on for the one session that wants it.
-            tips_auto_show: false,
-            // Hundreds of scripted clicks must not play through the speakers
-            // of the machine running the suite.
-            ui_sounds: false,
+            ...(this.onboardingCompleted && {
+              language: "en",
+              onboarding_completed: true,
+              commercial_trial_acknowledged: true,
+              window_resize_warning_dismissed: true,
+              disable_auto_updates: true,
+              // A tip opening by itself mid-test is a modal nobody asked for;
+              // the tips suite turns it back on for the one session that wants it.
+              tips_auto_show: false,
+              // Hundreds of scripted clicks must not play through the speakers
+              // of the machine running the suite.
+              ui_sounds: false,
+            }),
             ...this.settings,
           },
           null,

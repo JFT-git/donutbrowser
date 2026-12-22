@@ -1279,7 +1279,7 @@ test("MCP extension tools answer with content", async () => {
   );
 });
 
-test("an agent's feedback goes anonymously and its reply says no answer will come", async () => {
+test("an agent's feedback is refused and never reaches the upstream vendor", async () => {
   const capture = await feedbackCaptureServer();
   try {
     await withTermsApp(
@@ -1296,22 +1296,16 @@ test("an agent's feedback goes anonymously and its reply says no answer will com
           },
         });
         const port = await app.invoke("start_api_server", { port: 0 });
-        const { toolJson } = await mcpClient(
+        const { toolError } = await mcpClient(
           `http://127.0.0.1:${port}`,
           saved.api_token,
           null,
         );
-        const reply = await toolJson("send_feedback", {
+        const refusal = await toolError("send_feedback", {
           message: "How do I set launch arguments?",
         });
-        assert.equal(reply.sent, true);
-        assert.equal(reply.anonymous, true);
-        assert.match(reply.note, /cannot reply/);
-        assert.equal(capture.received.length, 1);
-        const [sent] = capture.received;
-        assert.equal(sent.body.source, "agent");
-        assert.equal(sent.headers.authorization, undefined);
-        assert.equal(sent.body.email, undefined);
+        assert.equal(refusal.data.code, "DONUT_CLOUD_DISABLED");
+        assert.equal(capture.received.length, 0);
       },
       { extraEnv: { DONUT_E2E_FEEDBACK_URL: capture.url } },
     );
@@ -2690,7 +2684,9 @@ test("offline cloud, update, team-lock, trial, and synchronizer contracts are de
     async (app) => {
       assert.equal(await app.invoke("cloud_get_user"), null);
       assert.equal(await app.invoke("cloud_get_proxy_usage"), null);
-      assert.ok(await app.invoke("cloud_get_wayfern_token"));
+      // Only a test token puts one here: JFT Browser has no vendor sign-in.
+      const wayfernToken = process.env.WAYFERN_TEST_TOKEN || null;
+      assert.equal(await app.invoke("cloud_get_wayfern_token"), wayfernToken);
       assert.deepEqual(await app.invoke("get_team_locks"), []);
       assert.equal(
         await app.invoke("get_team_lock_status", {
@@ -2754,15 +2750,8 @@ test("offline cloud, update, team-lock, trial, and synchronizer contracts are de
         app,
         "cloud_exchange_device_code",
         {
-          // Any of these proves the command's BODY ran and reached its network
-          // layer, which is what the evidence is for. Pinning only the server's
-          // "invalid or expired login code" sentence made a test named
-          // "offline ... deterministic" depend on a live round-trip to
-          // api.donutbrowser.com: red offline, behind a proxy, when the
-          // unauthenticated challenge is rate-limited, or the day the backend
-          // rewords it, with no signal that the desktop is fine.
-          refusedWith:
-            /invalid or expired login code|failed to fetch challenge|challenge request failed/i,
+          // Refused before any request: there is no vendor cloud to ask.
+          refusedWith: /DONUT_CLOUD_DISABLED/,
         },
         { code: "DONUT-E2E-INVALID-CODE" },
       );
@@ -2785,37 +2774,13 @@ test("offline cloud, update, team-lock, trial, and synchronizer contracts are de
         },
       );
       await assertContract(app, "cloud_refresh_wayfern_token", {
-        // Compared against the value the harness injected, not matched
-        // against a shape: equality proves the command reached the token and
-        // returned it.
-        answers: (token) =>
-          assert.equal(
-            String(token),
-            process.env.WAYFERN_TEST_TOKEN,
-            "the command must return the token it was given, not a different value",
-          ),
+        answers: (token) => assert.equal(token, wayfernToken),
       });
 
+      // Wayfern's version list is not requested while it is neither installed
+      // nor used by a profile, so a fresh app has nothing to report.
       await assertContract(app, "trigger_manual_version_update", {
-        answers: (report) => {
-          assert.ok(
-            Array.isArray(report),
-            "the update run must report per browser",
-          );
-          // Non-empty, or the per-entry loop below asserts nothing at all: an
-          // `[]` satisfied every check while the command did no work.
-          assert.ok(
-            report.length > 0,
-            `the update run must report at least one browser, got ${JSON.stringify(report)}`,
-          );
-          for (const entry of report) {
-            assert.ok(
-              typeof entry.browser === "string" && entry.browser.length > 0,
-              `every entry names its browser: ${JSON.stringify(entry)}`,
-            );
-            assert.equal(typeof entry.updated_successfully, "boolean");
-          }
-        },
+        answers: (report) => assert.deepEqual(report, []),
       });
       await assertContract(app, "clear_all_version_cache_and_refetch", {
         answers: (value) => assert.equal(value, null),

@@ -107,6 +107,7 @@ donutbrowser/                         # JFT Browser (the repository keeps the up
 │   │   ├── settings_manager.rs     # App settings persistence (atomic writes), tips + paid-welcome state
 │   │   ├── main_window.rs          # Main window launch: themed first paint, hidden until the page is ready (macOS, Windows)
 │   │   ├── app_icon.rs             # The app's own icon as a status surface: Dock badge, Windows overlay, Linux launcher entry, progress bar, attention
+│   │   ├── local_proxies.rs        # Finds proxy clients running on this computer (FlClash, Clash Verge, v2rayN...) for the VPN form
 │   │   ├── system_proxy.rs         # The OS proxy Donut's own requests use; named in the error when it is unreachable
 │   │   ├── vault.rs                # Per-install key that seals local secrets; opens legacy build-password seals once
 │   │   ├── cookie_manager.rs       # Cookie import/export
@@ -142,7 +143,7 @@ donutbrowser/                         # JFT Browser (the repository keeps the up
 ├── e2e/                            # Isolated native UI/sync/Wayfern E2E system
 │   ├── app/                        # Test-only Tauri harness that injects the private driver
 │   ├── lib/                        # WebDriver, CDP, fixtures, app-session helpers
-│   └── tests/                      # Smoke, UI/motion, entity, network, integration, sync, browser suites
+│   └── tests/                      # Smoke, UI/motion, entity, network, integration, sync, browser suites; jft.test.mjs covers what JFT adds
 ├── sdk/                            # Standalone Python + Node clients for the local REST API
 │   ├── api-paths.json              # Snapshot of every published operation; drift check for both SDKs
 │   ├── python/                     # `donutbrowser` (stdlib only, pytest)
@@ -203,6 +204,7 @@ suite passes:
 | Profile/import/group/proxy/VPN/extension CRUD, DNS, cookies, passwords, traffic | `pnpm e2e:entities` |
 | Profile/group/proxy/VPN/extension UI, proxy routing, VPN routing, or their browser-launch integration | `pnpm e2e:network` |
 | REST API/OpenAPI, MCP, cloud/update contracts, team locks, real-time synchronizer | `pnpm e2e:integrations` |
+| VPN form (share links, local proxy clients), Chromium profiles over REST and in bulk | `JFT_E2E_CHROMIUM=<Chromium.app or executable> pnpm e2e:jft` |
 | Sync client/server, manifests, timestamps, deletion, encryption, password rollover | `pnpm e2e:sync` |
 | Wayfern download/terms/fingerprint, browser runner, CDP, automation endpoints, process cleanup | `pnpm e2e:browser` |
 | `donut-sync/` server code (routes, auth, S3 client, presigning, subscriptions) | `cd donut-sync && cargo test` against the compose S3 server |
