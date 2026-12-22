@@ -140,19 +140,29 @@ fn scutil_ports(output: &str) -> Vec<u16> {
 /// The ports a client registered as the system proxy, which is how a changed
 /// port is still found.
 async fn system_ports() -> Vec<u16> {
-  let mut ports: Vec<u16> = crate::system_proxy::https_proxy()
+  crate::system_proxy::https_proxy()
     .and_then(|address| loopback_port(&address))
     .into_iter()
-    .collect();
-  #[cfg(target_os = "macos")]
-  if let Ok(output) = tokio::process::Command::new("/usr/sbin/scutil")
+    .chain(network_settings_ports().await)
+    .collect()
+}
+
+/// macOS keeps the proxies in its network settings, per protocol.
+#[cfg(target_os = "macos")]
+async fn network_settings_ports() -> Vec<u16> {
+  match tokio::process::Command::new("/usr/sbin/scutil")
     .arg("--proxy")
     .output()
     .await
   {
-    ports.extend(scutil_ports(&String::from_utf8_lossy(&output.stdout)));
+    Ok(output) => scutil_ports(&String::from_utf8_lossy(&output.stdout)),
+    Err(_) => Vec::new(),
   }
-  ports
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn network_settings_ports() -> Vec<u16> {
+  Vec::new()
 }
 
 async fn detect(candidates: Vec<(u16, Option<&'static str>)>) -> Vec<LocalProxy> {
