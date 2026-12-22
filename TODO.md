@@ -3,9 +3,11 @@
 ## P1
 - [ ] Сертификат Apple Developer ID и нотаризация: без них macOS требует «Всё равно открыть».
 - [ ] Удалить неиспользуемую упаковку upstream: `scripts/publish-*.sh`, `scripts/update-portable.ps1`, `scripts/build-macos-dmg.sh`, `packaging/flatpak`, `snap/`, `flake.nix`.
-- [ ] Локальный API: `run`, `kill`, `open-url`, `batch/*` отвечают 402 — тариф можно было получить только в облаке Donut.
+- [x] Локальный API: `run`, `kill`, `open-url`, `batch/*` работают для Chromium без тарифа.
 - [ ] Вернуть «Отправить отзыв» с отправкой на JFT Server (сейчас отключено: отправляло в облако вендора).
-- [ ] Chromium в REST API, MCP, шаблонах и массовом создании профилей.
+- [x] Chromium в REST API, шаблонах и массовом создании профилей.
+- [ ] Chromium в MCP, менеджере cookies, импорте профилей и агентских эндпоинтах (сейчас они завязаны на команды CDP Wayfern).
+- [ ] Ссылки-подписки (`https://…`) для VLESS и других протоколов.
 - [x] Шифровать учётные данные прокси с миграцией существующих файлов.
 - [ ] Хранить ключ установки в системном keychain (macOS Keychain / Credential Manager / Secret Service).
 - [ ] Импорт прокси из CSV; срок действия подключения и уведомление.

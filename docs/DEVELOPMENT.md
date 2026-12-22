@@ -112,7 +112,11 @@ cargo fmt --check
 
 E2E-наборы приложения (`pnpm e2e:*`) требуют драйвера `tauri-wd`, для
 `e2e:browser` — `WAYFERN_TEST_TOKEN`, для `e2e:network` — Docker и
-резидентных прокси. В JFT они ещё не запускались.
+резидентных прокси. `pnpm e2e:jft` проверяет то, что добавил JFT; для теста с
+Chromium нужен `JFT_E2E_CHROMIUM` (путь к `Chromium.app` или исполняемому файлу).
+Тесты экранов облака Donut пропускаются, пока `VENDOR_CLOUD_AVAILABLE` выключен.
+У тестовой сессии своя домашняя папка без связки ключей, поэтому сборка `e2e`
+запускает Chromium на macOS с `--use-mock-keychain`; обычная сборка — нет.
 
 ## Git
 

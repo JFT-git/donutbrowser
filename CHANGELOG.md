@@ -2,6 +2,16 @@
 
 ## JFT Browser — Unreleased (develop)
 
+### Added
+- VPN: besides WireGuard, a VLESS, VMess, Trojan or Hysteria2 link, or a proxy client running on this computer (FlClash, Clash Verge, v2rayN, NekoBox, Hiddify and others). Running clients are found by their usual ports and the system proxy settings.
+- Chromium in the REST API (create, run, open URL, kill, batch run and stop), profile templates, bulk creation, bulk run and stop, and live windows, with no plan.
+
+### Changed
+- No "PRO" badges. Wayfern functions its vendor grants only with a plan (another OS, fingerprint editing, launch arguments, synchronizer) are hidden instead of shown locked.
+
+### Fixed
+- A click on the logo while sync is stopped opens the sync server settings; before, it only went back to Profiles.
+
 ## JFT Browser v0.39.1 (2026-12-22)
 
 ### Fixed
