@@ -221,8 +221,8 @@ fn negotiate_protocol_version(requested: Option<&str>) -> &'static str {
   }
 }
 const SERVER_NAME: &str = "donut-browser";
-const SERVER_TITLE: &str = "Donut Browser";
-const SERVER_WEBSITE: &str = "https://donutbrowser.com";
+const SERVER_TITLE: &str = crate::branding::PRODUCT_NAME;
+const SERVER_WEBSITE: &str = crate::branding::SOURCE_URL;
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// What a tool does to the world, as MCP tool annotations say it.
@@ -7764,7 +7764,7 @@ impl McpServer {
       },
       McpTool {
         name: "get_diagnostics".to_string(),
-        description: "Read what a bug report would attach, to find out why Donut Browser misbehaves: facts about this install (version, OS, install kind, sync, installed Wayfern versions, running browsers and proxy workers, one line per profile) and the newest app and proxy worker log lines. Profiles, proxies, VPNs and groups appear as aliases such as profile-3, the same in the facts and the logs; names, emails, account details, IP addresses, web addresses and secrets are removed. Use it when the person reports a problem: follow the triage playbook at https://raw.githubusercontent.com/donutbrowser/donutbrowser/main/docs/TRIAGE.md, then report with send_feedback (include_logs: true). Returns {diagnostics}.".to_string(),
+        description: "Read what a bug report would attach, to find out why Donut Browser misbehaves: facts about this install (version, OS, install kind, sync, installed Wayfern versions, running browsers and proxy workers, one line per profile) and the newest app and proxy worker log lines. Profiles, proxies, VPNs and groups appear as aliases such as profile-3, the same in the facts and the logs; names, emails, account details, IP addresses, web addresses and secrets are removed. Use it when the person reports a problem: follow the triage playbook at https://raw.githubusercontent.com/JFT-git/donutbrowser/main/docs/TRIAGE.md, then report with send_feedback (include_logs: true). Returns {diagnostics}.".to_string(),
         input_schema: serde_json::json!({
           "type": "object",
           "properties": {

@@ -95,7 +95,8 @@ test("a free install is offered every essential and no plan tip", () => {
   assert.ok(offered.every((tip) => !isPlanTip(tip)));
   assert.equal(
     offered.length,
-    TIPS.filter((tip) => !isPlanTip(tip) && !tip.agent).length,
+    TIPS.filter((tip) => !isPlanTip(tip) && !tip.agent && !tip.vendorCloud)
+      .length,
   );
 });
 
@@ -264,7 +265,6 @@ test("a tip for a feature already in use is skipped", () => {
     "defaultBrowser",
   ]);
   assert.deepEqual(skipped({ ...IDLE, trashUsed: true }), ["trash"]);
-  assert.deepEqual(skipped({ ...IDLE, feedbackSent: true }), ["feedback"]);
   assert.deepEqual(skipped({ ...IDLE, apiEnabled: true }), [
     "localApi",
     "automation",

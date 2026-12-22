@@ -212,6 +212,7 @@ mod indexed_db;
 mod ip_utils;
 mod launch_gate;
 mod launch_gate_prefs;
+#[allow(dead_code)]
 mod legacy_autostart;
 mod live_view;
 mod log_redaction;
@@ -3051,12 +3052,11 @@ pub fn run_with_builder(
         });
       }
 
-      // The legacy cleanup touches only the old daemon's entry names, never
-      // the login item `autostart` keeps.
+      // Upstream also removes its old daemon's autostart entry and files here.
+      // They belong to Donut Browser, so JFT Browser leaves them alone.
       {
         let handle = app.handle().clone();
         tauri::async_runtime::spawn_blocking(move || {
-          legacy_autostart::remove();
           autostart::reconcile(&handle);
         });
       }

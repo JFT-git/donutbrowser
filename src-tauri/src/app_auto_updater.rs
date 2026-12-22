@@ -785,8 +785,18 @@ impl AppAutoUpdater {
 
   #[cfg(target_os = "windows")]
   fn get_windows_download_url(&self, assets: &[AppReleaseAsset], arch: &str) -> Option<String> {
-    // Priority order: MSI > EXE > ZIP
-    let extensions = ["msi", "exe", "zip"];
+    // The NSIS installer leaves uninstall.exe beside the app. Its installs
+    // update with the EXE and MSI installs with the MSI: one over the other
+    // would leave two entries in "Installed apps".
+    let installed_by_nsis = std::env::current_exe()
+      .ok()
+      .and_then(|exe| exe.parent().map(|dir| dir.join("uninstall.exe").exists()))
+      .unwrap_or(false);
+    let extensions = if installed_by_nsis {
+      ["exe", "msi", "zip"]
+    } else {
+      ["msi", "exe", "zip"]
+    };
 
     for ext in &extensions {
       // Look for exact architecture match
@@ -1367,23 +1377,6 @@ impl AppAutoUpdater {
 
       // Clean up backup after successful installation
       let _ = fs::remove_dir_all(&backup_path);
-
-      // Clean up old "Donut Browser.app" if it exists (from before the project rename)
-      if let Some(parent_dir) = current_app_path.parent() {
-        let old_app_path = parent_dir.join("Donut Browser.app");
-        if old_app_path.exists() && old_app_path != current_app_path {
-          match fs::remove_dir_all(&old_app_path) {
-            Ok(()) => log::info!(
-              "Removed pre-rename app bundle path=\"{}\"",
-              old_app_path.display()
-            ),
-            Err(e) => log::warn!(
-              "Pre-rename app bundle removal failed path=\"{}\" err=\"{e}\"",
-              old_app_path.display()
-            ),
-          }
-        }
-      }
 
       Ok(())
     }

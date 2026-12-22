@@ -30,12 +30,13 @@ import {
 } from "@/components/ui/tooltip";
 import { useCloudAuth } from "@/hooks/use-cloud-auth";
 import { translateBackendError } from "@/lib/backend-errors";
+import { DOCS_URL, VENDOR_CLOUD_AVAILABLE } from "@/lib/brand";
 import { effectivePlanOf } from "@/lib/entitlements";
 import { showErrorToast, showSuccessToast } from "@/lib/toast-utils";
 import { cn } from "@/lib/utils";
 import type { SyncServerCheck, SyncSettings, SyncSourceState } from "@/types";
 
-const DEVICE_LINK_URL = "https://donutbrowser.com/auth/link";
+const DEVICE_LINK_URL = DOCS_URL;
 
 interface SyncConfigDialogProps {
   isOpen: boolean;
@@ -81,7 +82,9 @@ export function SyncConfigDialog({
     logout,
   } = useCloudAuth();
 
-  const [activeTab, setActiveTab] = useState<string>("cloud");
+  const [activeTab, setActiveTab] = useState<string>(
+    VENDOR_CLOUD_AVAILABLE ? "cloud" : "self-hosted",
+  );
   const [syncSource, setSyncSource] = useState<SyncSourceState | null>(null);
   const [, setLiveProxyUsage] = useState<ProxyUsage | null>(null);
 
@@ -168,7 +171,7 @@ export function SyncConfigDialog({
 
   // Auto-select the appropriate tab based on connection state
   useEffect(() => {
-    if (isCloudLoading) return;
+    if (!VENDOR_CLOUD_AVAILABLE || isCloudLoading) return;
     if (isLoggedIn) {
       setActiveTab("cloud");
     } else if (serverUrl && token) {
@@ -384,11 +387,7 @@ export function SyncConfigDialog({
 
             <div className="flex gap-2 pt-2">
               <Button variant="outline" className="flex-1" asChild>
-                <a
-                  href="https://donutbrowser.com/account"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
+                <a href={DOCS_URL} target="_blank" rel="noopener noreferrer">
                   {t("sync.cloud.manageAccount")}
                 </a>
               </Button>
@@ -403,28 +402,30 @@ export function SyncConfigDialog({
           </div>
         ) : (
           <AnimatedTabs value={activeTab} onValueChange={setActiveTab}>
-            <AnimatedTabsList className="flex w-full">
-              <AnimatedTabsTrigger
-                value="cloud"
-                className="flex-1"
-                disabled={cloudBlocked}
-              >
-                <span className="flex items-center gap-2">
-                  {t("sync.cloud.tabLabel")}
-                  {cloudBlocked && <ProBadge />}
-                </span>
-              </AnimatedTabsTrigger>
-              <AnimatedTabsTrigger
-                value="self-hosted"
-                className="flex-1"
-                disabled={selfHostedBlocked}
-              >
-                <span className="flex items-center gap-2">
-                  {t("sync.cloud.selfHostedTabLabel")}
-                  {selfHostedBlocked && <ProBadge />}
-                </span>
-              </AnimatedTabsTrigger>
-            </AnimatedTabsList>
+            {VENDOR_CLOUD_AVAILABLE && (
+              <AnimatedTabsList className="flex w-full">
+                <AnimatedTabsTrigger
+                  value="cloud"
+                  className="flex-1"
+                  disabled={cloudBlocked}
+                >
+                  <span className="flex items-center gap-2">
+                    {t("sync.cloud.tabLabel")}
+                    {cloudBlocked && <ProBadge />}
+                  </span>
+                </AnimatedTabsTrigger>
+                <AnimatedTabsTrigger
+                  value="self-hosted"
+                  className="flex-1"
+                  disabled={selfHostedBlocked}
+                >
+                  <span className="flex items-center gap-2">
+                    {t("sync.cloud.selfHostedTabLabel")}
+                    {selfHostedBlocked && <ProBadge />}
+                  </span>
+                </AnimatedTabsTrigger>
+              </AnimatedTabsList>
+            )}
 
             <AnimatedTabsContent value="cloud">
               {isCloudLoading ? (

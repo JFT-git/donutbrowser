@@ -318,7 +318,8 @@
       "signOut": "Выйти",
       "signedInAs": "Вход выполнен: {{email}}",
       "roleLabel": "Роль: {{role}}",
-      "saveModeFirst": "Сохраните режим Enterprise с адресом сервера, чтобы войти."
+      "saveModeFirst": "Сохраните режим Enterprise с адресом сервера, чтобы войти.",
+      "configureSync": "Настроить сервер синхронизации"
     }
   },
   "header": {

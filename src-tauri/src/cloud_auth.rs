@@ -13,8 +13,11 @@ use crate::proxy_manager::PROXY_MANAGER;
 use crate::settings_manager::{SettingsManager, StoredMcpRemoteKey};
 use crate::sync;
 
-pub const CLOUD_API_URL: &str = "https://api.donutbrowser.com";
-pub const CLOUD_SYNC_URL: &str = "https://sync.donutbrowser.com";
+/// JFT Browser has no vendor cloud. The upstream modules that call one stay
+/// for merges, but their base addresses are in the reserved `.invalid` domain
+/// (RFC 2606), which never resolves: no code path can reach Donut's servers.
+pub const CLOUD_API_URL: &str = "https://api.vendor-cloud.invalid";
+pub const CLOUD_SYNC_URL: &str = "https://sync.vendor-cloud.invalid";
 
 /// Default per-hour cap on local automation API / MCP requests, used when the
 /// cloud API has not sent one.

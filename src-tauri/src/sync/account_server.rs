@@ -468,9 +468,9 @@ mod tests {
   #[test]
   fn donut_clouds_address_is_never_a_token_server() {
     for stored in [
-      "https://sync.donutbrowser.com",
-      "https://Sync.DonutBrowser.com/",
-      "http://sync.donutbrowser.com:80",
+      "https://sync.vendor-cloud.invalid",
+      "https://Sync.Vendor-Cloud.invalid/",
+      "http://sync.vendor-cloud.invalid:80",
     ] {
       let legacy = settings(None, Some(stored), Some(SyncSourceKind::SelfHosted));
       assert_eq!(token_server(&legacy), None, "{stored}");

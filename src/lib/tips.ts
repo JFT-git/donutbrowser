@@ -172,6 +172,8 @@ export interface TipDefinition {
   requires?: TipRequirement;
   /** Offered only to an account with the agent, on any plan. */
   agent?: true;
+  /** Works only through the upstream vendor's cloud: never offered in JFT. */
+  vendorCloud?: true;
   /** The recording, when it is not named after the tip. */
   clip?: AgentClipId;
   /**
@@ -390,8 +392,8 @@ export const TIPS: readonly TipDefinition[] = [
   {
     id: "selfHostedSync",
     section: "privacy",
-    action: { kind: "page", page: "account" },
-    anchors: ["rail-account"],
+    action: { kind: "settings", section: "deployment" },
+    anchors: ["rail-settings"],
     inUse: (usage) => usage.syncServerConfigured || syncsProfiles(usage),
   },
   {
@@ -411,6 +413,7 @@ export const TIPS: readonly TipDefinition[] = [
   {
     id: "feedback",
     section: "connect",
+    vendorCloud: true,
     action: { kind: "feedback" },
     anchors: ["rail-more"],
     inUse: (usage) => usage.feedbackSent === true,
@@ -514,6 +517,7 @@ export function tipsFor(
       (tip.requires === undefined ||
         (entitlements.active && entitlements[tip.requires])) &&
       (!tip.agent || entitlements.agent === true) &&
+      !tip.vendorCloud &&
       !(launcher && tip.editsTeamData),
   );
 }

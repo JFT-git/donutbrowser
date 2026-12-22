@@ -186,31 +186,11 @@ export const SHORTCUTS: ShortcutDef[] = [
     mod: true,
   },
   {
-    // Mod+J: the agent has no free mnemonic left — b is the cookie bot, a is
-    // the account, g is groups — so an unclaimed key it is, rather than
-    // stealing a chord the platform already means something by.
-    id: "goAgent",
-    labelKey: "shortcuts.goAgent",
-    group: "navigation",
-    key: "j",
-    mod: true,
-  },
-  {
     id: "goIntegrations",
     labelKey: "shortcuts.goIntegrations",
     group: "navigation",
     key: "i",
     mod: true,
-  },
-  {
-    // Mod+Shift+A (not Mod+A): plain Mod+A must stay select-all in any
-    // focused text field or table context.
-    id: "goAccount",
-    labelKey: "shortcuts.goAccount",
-    group: "navigation",
-    key: "a",
-    mod: true,
-    shift: true,
   },
   {
     id: "goSettings",

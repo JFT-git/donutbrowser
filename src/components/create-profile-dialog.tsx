@@ -437,8 +437,17 @@ export function CreateProfileForm({
     }
   }, [loadDownloadedVersions]);
 
+  // Wayfern's versions are on its vendor's server: asked for only once the
+  // form is on Wayfern.
   useEffect(() => {
+    if (isChromium) return;
     void loadReleaseTypes();
+    return () => {
+      versionRequestRef.current += 1;
+    };
+  }, [isChromium, loadReleaseTypes]);
+
+  useEffect(() => {
     void invoke<{ id: string; name: string; extension_ids: string[] }[]>(
       "list_extension_groups",
     )
@@ -451,10 +460,7 @@ export function CreateProfileForm({
       .catch((error) =>
         console.error("Failed to prepare GeoIP database:", error),
       );
-    return () => {
-      versionRequestRef.current += 1;
-    };
-  }, [loadReleaseTypes]);
+  }, []);
 
   const downloadedVersions = downloadedVersionsMap.wayfern ?? [];
   const latestVersion = releaseTypes.stable;

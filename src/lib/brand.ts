@@ -15,3 +15,6 @@ export const VENDOR_CLOUD_PAGES: ReadonlySet<string> = new Set([
   "agent",
   "account",
 ]);
+
+/** Gates UI that signs in to, or runs through, the upstream vendor's cloud. */
+export const VENDOR_CLOUD_AVAILABLE: boolean = false;

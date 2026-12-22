@@ -1,9 +1,11 @@
 import type { TFunction } from "i18next";
 
 /** Where the plans are compared and bought. */
-export const PRICING_URL = "https://donutbrowser.com/pricing";
+export const PRICING_URL =
+  "https://github.com/JFT-git/donutbrowser/tree/main/docs";
 /** Where a paid account manages its subscription and billing. */
-export const ACCOUNT_URL = "https://donutbrowser.com/account";
+export const ACCOUNT_URL =
+  "https://github.com/JFT-git/donutbrowser/tree/main/docs";
 
 const PLANS = new Set(["free", "solo", "pro", "team", "enterprise"]);
 const PERIODS: Record<string, string> = {

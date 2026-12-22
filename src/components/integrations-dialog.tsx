@@ -71,6 +71,7 @@ import {
   requestSnippet,
 } from "@/lib/api-examples";
 import { translateBackendError } from "@/lib/backend-errors";
+import { VENDOR_CLOUD_AVAILABLE } from "@/lib/brand";
 import { canUseRemoteControl } from "@/lib/entitlements";
 import {
   type AgentCategory,
@@ -748,8 +749,12 @@ export function IntegrationsDialog({
   // Remote control is not something a regular user is told about: the tab
   // exists only for an account entitled to it, or while the bridge is already
   // on so it can always be switched off. Nothing else on the page names it.
+  // It works only through the vendor's cloud, which JFT Browser does not use.
   const remoteTabShown =
-    remoteEntitled || settings.mcp_remote_enabled || (remote?.enabled ?? false);
+    VENDOR_CLOUD_AVAILABLE &&
+    (remoteEntitled ||
+      settings.mcp_remote_enabled ||
+      (remote?.enabled ?? false));
   // A tab that is not offered cannot be the one displayed, whether the caller
   // asked for it or it vanished under the user.
   const shownTab: IntegrationsTab =

@@ -6,9 +6,8 @@
 //! - `Enterprise`: the device signs in to JFT Server, which owns users, roles,
 //!   quotas, policies and the audit log.
 //!
-//! The vendor cloud of upstream Donut Browser is never required. Signing in to
-//! it is refused unless `JFT_ALLOW_DONUT_CLOUD=1` is set for compatibility
-//! testing.
+//! The vendor cloud of upstream Donut Browser is not used and its addresses are
+//! not in the build.
 
 use serde::{Deserialize, Serialize};
 
@@ -32,8 +31,10 @@ pub struct DeploymentConfig {
   pub sync_server_configured: bool,
 }
 
+/// There is no switch for it: the vendor's addresses are not in the build
+/// (`cloud_auth::CLOUD_API_URL`).
 pub fn donut_cloud_allowed() -> bool {
-  std::env::var("JFT_ALLOW_DONUT_CLOUD").is_ok_and(|v| v == "1")
+  false
 }
 
 fn error(code: &str) -> String {
@@ -153,9 +154,18 @@ mod tests {
   }
 
   #[test]
-  fn donut_cloud_is_off_unless_explicitly_allowed() {
-    if std::env::var("JFT_ALLOW_DONUT_CLOUD").is_err() {
-      assert!(!donut_cloud_allowed());
+  fn the_vendor_cloud_cannot_be_reached() {
+    assert!(!donut_cloud_allowed());
+    for url in [
+      crate::cloud_auth::CLOUD_API_URL,
+      crate::cloud_auth::CLOUD_SYNC_URL,
+    ] {
+      let host = url::Url::parse(url)
+        .unwrap()
+        .host_str()
+        .unwrap()
+        .to_string();
+      assert!(host.ends_with(".invalid"), "{url}");
     }
   }
 }

@@ -249,8 +249,16 @@ impl VersionUpdater {
         .map(|p| p.browser.clone())
         .collect();
 
+    // Wayfern's version list is on its vendor's server. An installation that
+    // neither uses nor has Wayfern does not contact it.
+    let uses_wayfern = browsers_with_profiles.contains("wayfern")
+      || !crate::downloaded_browsers_registry::DownloadedBrowsersRegistry::instance()
+        .get_downloaded_versions("wayfern")
+        .is_empty();
+
     let supported_browsers: Vec<String> = supported_browsers
       .into_iter()
+      .filter(|b| b != "wayfern" || uses_wayfern)
       .filter(|b| active_browsers.contains(&b.as_str()) || browsers_with_profiles.contains(b))
       .collect();
 

@@ -1,5 +1,5 @@
 /** Where an agent points to drive this browser through Donut cloud. */
-export const REMOTE_MCP_URL = "https://api.donutbrowser.com/api/mcp";
+export const REMOTE_MCP_URL = "https://api.vendor-cloud.invalid/api/mcp";
 
 /**
  * fx refuses a literal Authorization header in its config and reads the

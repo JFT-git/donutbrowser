@@ -14,7 +14,6 @@ use base64::Engine;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-pub const DEFAULT_DONUT_API_URL: &str = "https://api.donutbrowser.com";
 const CACHE_TTL: Duration = Duration::from_secs(30);
 const CACHE_MAX: usize = 10_000;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -87,10 +86,10 @@ impl DonutAccounts {
 
   pub fn from_config(config: &crate::config::Config) -> Option<Self> {
     let public_url = normalize_sync_server_url(config.sync_public_url.as_deref()?)?;
+    // JFT: no vendor default. Accounts are checked only by an API the operator names.
     let api_url = config
       .donut_api_url
-      .clone()
-      .unwrap_or_else(|| DEFAULT_DONUT_API_URL.to_string())
+      .clone()?
       .trim_end_matches('/')
       .to_string();
     if !is_private_transport(&api_url) {

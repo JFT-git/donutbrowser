@@ -317,7 +317,8 @@
       "signOut": "Sign out",
       "signedInAs": "Signed in as {{email}}",
       "roleLabel": "Role: {{role}}",
-      "saveModeFirst": "Save Enterprise mode with the server address to sign in."
+      "saveModeFirst": "Save Enterprise mode with the server address to sign in.",
+      "configureSync": "Configurer le serveur de synchronisation"
     }
   },
   "header": {

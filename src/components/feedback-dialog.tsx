@@ -49,7 +49,7 @@ const MAX_MESSAGE_CHARS = 5000;
 const COUNTER_FROM = MAX_MESSAGE_CHARS - 500;
 /** The playbook a connected agent follows; `get_diagnostics` names it too. */
 const TRIAGE_PLAYBOOK_URL =
-  "https://raw.githubusercontent.com/donutbrowser/donutbrowser/main/docs/TRIAGE.md";
+  "https://raw.githubusercontent.com/JFT-git/donutbrowser/main/docs/TRIAGE.md";
 
 const KINDS: {
   id: FeedbackKind;

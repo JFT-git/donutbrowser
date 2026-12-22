@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LoadingButton } from "@/components/loading-button";
+import { SyncConfigDialog } from "@/components/sync-config-dialog";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { translateBackendError } from "@/lib/backend-errors";
 import { showErrorToast, showSuccessToast } from "@/lib/toast-utils";
@@ -50,6 +52,7 @@ export function DeploymentSettings() {
   const [serverUrl, setServerUrl] = useState("");
   const [updateUrl, setUpdateUrl] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
 
   const apply = useCallback((config: DeploymentConfig) => {
     setSaved(config);
@@ -63,6 +66,13 @@ export function DeploymentSettings() {
       .then(apply)
       .catch((err: unknown) => showErrorToast(translateBackendError(t, err)));
   }, [apply, t]);
+
+  // Only the server's state is read again: an unsaved mode choice stays.
+  const refreshSyncState = () => {
+    invoke<DeploymentConfig>("get_deployment_config")
+      .then(setSaved)
+      .catch((err: unknown) => showErrorToast(translateBackendError(t, err)));
+  };
 
   const dirty =
     saved !== null &&
@@ -115,10 +125,31 @@ export function DeploymentSettings() {
             </ChoiceCard>
           ))}
         </ChoiceGroup>
-        {mode === "self_hosted" && !saved?.sync_server_configured && (
-          <p className="text-xs text-warning">
-            {t("settings.deployment.selfHostedHint")}
-          </p>
+        {mode === "self_hosted" && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {!saved?.sync_server_configured && (
+              <p className="text-xs text-warning">
+                {t("settings.deployment.selfHostedHint")}
+              </p>
+            )}
+            <Button
+              size="sm"
+              variant="soft"
+              className="ms-auto h-8"
+              onClick={() => setSyncOpen(true)}
+            >
+              {t("settings.deployment.configureSync")}
+            </Button>
+          </div>
+        )}
+        {syncOpen && (
+          <SyncConfigDialog
+            isOpen
+            onClose={() => {
+              setSyncOpen(false);
+              refreshSyncState();
+            }}
+          />
         )}
       </SettingBlock>
 

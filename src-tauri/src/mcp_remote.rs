@@ -1134,7 +1134,10 @@ mod tests {
 
   #[test]
   fn bridge_url_is_the_websocket_scheme_of_the_cloud_api() {
-    assert_eq!(bridge_url(), "wss://api.donutbrowser.com/api/mcp-bridge");
+    assert_eq!(
+      bridge_url(),
+      "wss://api.vendor-cloud.invalid/api/mcp-bridge"
+    );
   }
 
   #[test]
