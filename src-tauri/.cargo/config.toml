@@ -2,3 +2,8 @@
 # Omit jobs setting to use all cores
 
 incremental = true
+
+# The linker signs arm64 executables by itself but not x86_64 ones, and codesign
+# refuses an app whose nested donut-proxy has no signature.
+[target.x86_64-apple-darwin]
+rustflags = ["-C", "link-arg=-Wl,-adhoc_codesign"]

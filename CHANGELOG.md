@@ -1,5 +1,10 @@
 # Changelog
 
+## JFT Browser — Unreleased (develop)
+
+### Fixed
+- The macOS build for Intel stopped at signing, because the bundled `donut-proxy` had no signature. The Intel files of 0.39.2 were signed by hand.
+
 ## JFT Browser v0.39.2 (2026-12-22)
 
 ### Added
