@@ -109,10 +109,9 @@ jobs:
           BUNDLE="src-tauri/target/$TARGET/release/bundle"
           VERSION=$(node -p 'require("./src-tauri/tauri.conf.json").version')
           APP="$BUNDLE/macos/JFT Browser.app"
-          SIGNATURE=$(codesign -dv "$APP" 2>&1 || true)
-          if [[ "$SIGNATURE" == *"Authority=Developer ID"* ]]; then
-            codesign --verify --strict --deep "$APP"
-          fi
+          # Without a certificate Tauri signs ad hoc ("signingIdentity": "-").
+          # A bundle whose seal is missing or broken opens as "damaged".
+          codesign --verify --strict --deep --verbose=2 "$APP"
           # ditto keeps the bundle's symlinks, extended attributes and signature.
           ditto -c -k --sequesterRsrc --keepParent "$APP" \
             "$BUNDLE/macos/JFT Browser_${VERSION}_${ARCH}.app.zip"
