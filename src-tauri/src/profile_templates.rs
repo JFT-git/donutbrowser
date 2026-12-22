@@ -19,6 +19,14 @@ pub struct TemplateSettings {
   /// What the profiles made from the template are named after.
   #[serde(default)]
   pub name_prefix: Option<String>,
+  /// The engine: `chromium` or `wayfern`. Absent in templates saved before
+  /// there was a choice, which are Wayfern's.
+  #[serde(default)]
+  pub browser: Option<String>,
+  /// The build new profiles run on. The newest installed one when absent or
+  /// no longer installed.
+  #[serde(default)]
+  pub browser_version: Option<String>,
   #[serde(default)]
   pub proxy_id: Option<String>,
   #[serde(default)]
@@ -124,6 +132,10 @@ fn portable(mut config: WayfernConfig) -> WayfernConfig {
 }
 
 impl TemplateSettings {
+  fn is_wayfern(&self) -> bool {
+    self.browser.as_deref().unwrap_or("wayfern") == "wayfern"
+  }
+
   /// Every value checked and in its stored form.
   pub async fn checked(self) -> Result<Self, String> {
     let name_prefix = trimmed(self.name_prefix);
@@ -132,6 +144,10 @@ impl TemplateSettings {
       .is_some_and(|prefix| prefix.chars().count() > MAX_NAME_CHARS)
     {
       return Err(code("TEMPLATE_NAME_TOO_LONG"));
+    }
+    let browser = trimmed(self.browser);
+    if !matches!(browser.as_deref(), None | Some("chromium" | "wayfern")) {
+      return Err(code("ENGINE_UNKNOWN"));
     }
     let proxy_id = trimmed(self.proxy_id);
     let vpn_id = trimmed(self.vpn_id);
@@ -161,13 +177,18 @@ impl TemplateSettings {
     }
     .validated()?;
 
-    let mut wayfern_config = self.wayfern_config.map(portable);
+    let mut wayfern_config = self
+      .wayfern_config
+      .filter(|_| browser.as_deref() != Some("chromium"))
+      .map(portable);
     if let Some(config) = wayfern_config.as_mut() {
       config.launch_args = crate::wayfern_manager::checked_launch_args(&config.launch_args).await?;
     }
 
     Ok(Self {
       name_prefix,
+      browser,
+      browser_version: trimmed(self.browser_version),
       proxy_id,
       vpn_id,
       proxy_ids,
@@ -208,6 +229,8 @@ impl TemplateSettings {
   fn from_profile(profile: &BrowserProfile) -> Self {
     Self {
       name_prefix: None,
+      browser: Some(profile.browser.clone()),
+      browser_version: None,
       proxy_id: profile.proxy_id.clone(),
       vpn_id: profile.vpn_id.clone(),
       proxy_ids: Vec::new(),
@@ -402,9 +425,13 @@ fn names_for(base: &str, count: u32, existing: &[String]) -> Vec<String> {
     .collect()
 }
 
-fn latest_wayfern_version() -> Option<String> {
+/// `wanted` when it is installed, else the newest installed build.
+fn installed_version(browser: &str, wanted: Option<&str>) -> Option<String> {
   let mut versions = crate::downloaded_browsers_registry::DownloadedBrowsersRegistry::instance()
-    .get_downloaded_versions("wayfern");
+    .get_downloaded_versions(browser);
+  if let Some(wanted) = wanted.filter(|wanted| versions.iter().any(|v| v == wanted)) {
+    return Some(wanted.to_string());
+  }
   versions.sort_by(|a, b| crate::api_client::compare_versions(b, a));
   versions.into_iter().next()
 }
@@ -440,10 +467,17 @@ pub async fn create_profiles(
 
   let settings = settings.checked().await?;
   let after = settings.after_creation().validated()?;
-  let version = latest_wayfern_version().ok_or_else(|| {
-    serde_json::json!({ "code": "BROWSER_NOT_DOWNLOADED", "params": { "browser": "Wayfern" } })
-      .to_string()
-  })?;
+  let wayfern = settings.is_wayfern();
+  let (browser, browser_name) = if wayfern {
+    ("wayfern", "Wayfern")
+  } else {
+    ("chromium", "Chromium")
+  };
+  let version =
+    installed_version(browser, settings.browser_version.as_deref()).ok_or_else(|| {
+      serde_json::json!({ "code": "BROWSER_NOT_DOWNLOADED", "params": { "browser": browser_name } })
+        .to_string()
+    })?;
   let os = settings
     .wayfern_config
     .as_ref()
@@ -485,12 +519,12 @@ pub async fn create_profiles(
       .create_profile_with_group(
         app_handle,
         name,
-        "wayfern",
+        browser,
         &version,
         "stable",
         routes[index % routes.len()].clone(),
         settings.vpn_id.clone(),
-        Some(settings.wayfern_config.clone().unwrap_or_default()),
+        wayfern.then(|| settings.wayfern_config.clone().unwrap_or_default()),
         settings.group_id.clone(),
         settings.ephemeral,
         settings.dns_blocklist.clone(),
@@ -664,6 +698,29 @@ mod tests {
     assert_eq!(settings.tags, ["shop"]);
     assert_eq!(settings.note, None, "a note belongs to its one profile");
     assert!(settings.wayfern_config.unwrap().fingerprint.is_none());
+  }
+
+  #[tokio::test]
+  async fn a_template_keeps_its_engine() {
+    let old: TemplateSettings = serde_json::from_str("{}").unwrap();
+    assert!(old.is_wayfern(), "templates from before the choice");
+
+    let chromium = TemplateSettings {
+      browser: Some("chromium".to_string()),
+      wayfern_config: Some(WayfernConfig::default()),
+      ..Default::default()
+    }
+    .checked()
+    .await
+    .unwrap();
+    assert!(!chromium.is_wayfern());
+    assert!(chromium.wayfern_config.is_none());
+
+    let unknown = TemplateSettings {
+      browser: Some("firefox".to_string()),
+      ..Default::default()
+    };
+    assert!(unknown.checked().await.is_err());
   }
 
   #[tokio::test]

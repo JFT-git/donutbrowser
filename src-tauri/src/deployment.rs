@@ -37,6 +37,16 @@ pub fn donut_cloud_allowed() -> bool {
   false
 }
 
+/// Whether this device may start, stop and watch `profile` through the API and
+/// in bulk. Wayfern's vendor grants automation of its browser with a plan;
+/// the open Chromium engine carries no such condition.
+pub async fn automation_allowed(profile: &crate::profile::BrowserProfile) -> bool {
+  profile.browser != "wayfern"
+    || crate::cloud_auth::CLOUD_AUTH
+      .can_use_browser_automation()
+      .await
+}
+
 fn error(code: &str) -> String {
   serde_json::json!({ "code": code }).to_string()
 }

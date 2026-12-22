@@ -142,6 +142,10 @@ pub(crate) async fn start_with(
   extra: &[&str],
 ) -> Result<StartedChromium, String> {
   let mut args = launch_args(plan);
+  // A test session has its own home without a login keychain, and macOS would
+  // ask the person at the screen about that. The real app keeps the keychain.
+  #[cfg(all(feature = "e2e", target_os = "macos"))]
+  args.push("--use-mock-keychain".to_string());
   args.extend(extra.iter().map(|arg| arg.to_string()));
   let mut child = tokio::process::Command::new(executable)
     .args(&args)

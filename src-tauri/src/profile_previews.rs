@@ -1,6 +1,7 @@
 //! Live previews of running profiles: one small picture of each window, taken
-//! over the browser's own debugging connection. Part of browser automation
-//! (Pro and up), and of the agent while it works in a profile.
+//! over the browser's own debugging connection. For Chromium profiles, for
+//! Wayfern ones with browser automation, and for the agent while it works in a
+//! profile.
 
 use base64::Engine;
 use serde::Serialize;
@@ -72,7 +73,7 @@ pub(crate) fn current_host(history: &Value) -> String {
 }
 
 async fn capture(profile: &crate::profile::BrowserProfile) -> Result<ProfilePreview, String> {
-  let target = crate::cdp_target::resolve(profile)
+  let target = crate::cdp_target::resolve_view(profile)
     .await
     .map_err(|e| e.to_string())?;
   let shot = crate::cdp_target::run_command(
@@ -110,19 +111,17 @@ async fn capture(profile: &crate::profile::BrowserProfile) -> Result<ProfilePrev
 pub(crate) async fn viewable_profile(
   profile_id: &str,
 ) -> Result<Option<crate::profile::BrowserProfile>, String> {
-  if !crate::agent_tasks::working_in(profile_id)
-    && !crate::cloud_auth::CLOUD_AUTH
-      .can_use_browser_automation()
-      .await
-  {
-    return Err(crate::backend_error("PREVIEWS_NOT_ENTITLED"));
-  }
   let profile = crate::profile::ProfileManager::instance()
     .list_profiles()
     .map_err(|e| crate::backend_error_with_detail("INTERNAL_ERROR", e))?
     .into_iter()
     .find(|profile| profile.id.to_string() == profile_id)
     .ok_or_else(|| crate::backend_error("PROFILE_NOT_FOUND"))?;
+  if !crate::agent_tasks::working_in(profile_id)
+    && !crate::deployment::automation_allowed(&profile).await
+  {
+    return Err(crate::backend_error("PREVIEWS_NOT_ENTITLED"));
+  }
   Ok(
     profile
       .process_id

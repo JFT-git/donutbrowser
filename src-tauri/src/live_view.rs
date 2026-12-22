@@ -240,7 +240,7 @@ pub async fn start_live_view(profile_id: String, size: ViewSize) -> Result<bool,
     return Ok(false);
   };
   // A page mid-navigation or a browser still starting: the view tries again.
-  let connected = match crate::cdp_target::resolve(&profile).await {
+  let connected = match crate::cdp_target::resolve_view(&profile).await {
     Ok(target) if target.is_remote() => return Ok(false),
     Ok(target) => target.connect().await.map_err(|e| e.to_string()),
     Err(e) => Err(e.to_string()),

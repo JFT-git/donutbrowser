@@ -243,6 +243,22 @@ pub async fn resolve(profile: &BrowserProfile) -> Result<CdpTarget, ResolveError
   )))
 }
 
+/// The browser whose window a preview or a live view shows. Those use only
+/// standard CDP, so an open Chromium running here serves them too, while
+/// [`resolve`] stays with the browser the agent tools are written for.
+pub async fn resolve_view(profile: &BrowserProfile) -> Result<CdpTarget, ResolveError> {
+  if profile.browser == "wayfern" {
+    return resolve(profile).await;
+  }
+  match local_page_ws_url(profile, Patience::Immediate).await? {
+    Some(ws_url) => Ok(CdpTarget::Local { ws_url }),
+    None => Err(ResolveError::NotRunning(format!(
+      "Profile '{}' has no page to show",
+      profile.name
+    ))),
+  }
+}
+
 /// Points the cloud session's tools at the tab the running call is bound to.
 async fn bind_remote_tab(profile_id: &str, target: &CdpTarget) -> Result<(), ResolveError> {
   use crate::mcp_tab_scope::{note_used, wanted, Wanted};

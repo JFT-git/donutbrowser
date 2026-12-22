@@ -157,8 +157,8 @@ pub struct ApiProfileFingerprintResponse {
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub struct CreateProfileRequest {
   pub name: String,
-  /// Browser engine. Must be `"wayfern"` (anti-detect Chromium). Any other
-  /// value (e.g. `"chromium"`) is rejected with 400.
+  /// Browser engine: `"chromium"` (the open engine) or `"wayfern"`. Any other
+  /// value is rejected with 400.
   pub browser: String,
   /// Optional. Omit (or pass `"latest"`) to use the newest already-downloaded
   /// version of the chosen browser. A concrete version must already be
@@ -1810,6 +1810,10 @@ async fn get_profile_fingerprint_api(
     .map_err(manager_error_response)
 }
 
+fn is_creatable_browser(browser: &str) -> bool {
+  matches!(browser, "chromium" | "wayfern")
+}
+
 /// Create a profile.
 ///
 /// - `browser` must be `"wayfern"`; any other value is rejected
@@ -1854,18 +1858,21 @@ async fn create_profile(
 ) -> Result<Json<ApiProfileResponse>, (StatusCode, String)> {
   let profile_manager = ProfileManager::instance();
 
-  // Only Wayfern profiles are launchable; the rest of the system
-  // (fingerprint generation, launch, run) supports nothing else. Reject anything
-  // else up front — otherwise the profile is created with no fingerprint and an
-  // unrecognized browser, then crashes with a 500 on /run. Mirrors the MCP
-  // create_profile validation.
-  if request.browser != "wayfern" {
+  // Reject anything the app cannot launch up front: the profile would be
+  // created and then fail on /run.
+  if !is_creatable_browser(&request.browser) {
     return Err((
       StatusCode::BAD_REQUEST,
       format!(
-        "Invalid browser \"{}\". Must be \"wayfern\" (anti-detect Chromium).",
+        "Invalid browser \"{}\". Must be \"chromium\" or \"wayfern\".",
         request.browser
       ),
+    ));
+  }
+  if request.browser != "wayfern" && request.wayfern_config.is_some() {
+    return Err((
+      StatusCode::BAD_REQUEST,
+      "wayfern_config is only for browser \"wayfern\"".to_string(),
     ));
   }
 
@@ -1885,7 +1892,7 @@ async fn create_profile(
           return Err((
             StatusCode::BAD_REQUEST,
             format!(
-              "No downloaded version of \"{}\" is available. Download the browser in Donut Browser first — this endpoint does not download browsers.",
+              "No downloaded version of \"{}\" is available. Download the browser in JFT Browser first — this endpoint does not download browsers.",
               request.browser
             ),
           ));
@@ -3644,7 +3651,7 @@ async fn remove_extension_from_group_api(
     (status = 200, description = "Profile launched successfully", body = RunProfileResponse),
     (status = 400, description = "Cannot launch cross-OS profile, or the url is not an http, https or about:blank address"),
     (status = 401, description = "Unauthorized"),
-    (status = 402, description = "Active paid plan with browser automation required"),
+    (status = 402, description = "The profile runs on Wayfern, which needs a plan with browser automation; Chromium does not"),
     (status = 404, description = "Profile not found"),
     (status = 409, description = "Profile is locked by another team member, open on another device of the account, running on the remote fleet, or waiting for a finished remote session to be pulled back"),
     (status = 429, description = "Automation request rate limit exceeded"),
@@ -3661,13 +3668,6 @@ async fn run_profile(
   State(state): State<ApiServerState>,
   Json(request): Json<RunProfileRequest>,
 ) -> Result<Json<RunProfileResponse>, (StatusCode, String)> {
-  if !crate::cloud_auth::CLOUD_AUTH
-    .can_use_browser_automation()
-    .await
-  {
-    return Err((StatusCode::PAYMENT_REQUIRED, String::new()));
-  }
-
   let headless = request.headless.unwrap_or(false);
   let url = request.url;
   // Same allowlist the MCP surface enforces, from the same predicate so the two
@@ -3693,6 +3693,9 @@ async fn run_profile(
     .iter()
     .find(|p| p.id.to_string() == id)
     .ok_or((StatusCode::NOT_FOUND, "profile not found".to_string()))?;
+  if !crate::deployment::automation_allowed(profile).await {
+    return Err((StatusCode::PAYMENT_REQUIRED, String::new()));
+  }
 
   if profile.is_cross_os() {
     return Err((
@@ -4835,7 +4838,7 @@ async fn get_cookie_bot_usage(
     (status = 200, description = "URL opened successfully, locally or on the profile's remote session"),
     (status = 400, description = "Cannot open URL with a cross-OS profile that is not running remotely, or the url is not an http, https or about:blank address"),
     (status = 401, description = "Unauthorized"),
-    (status = 402, description = "Active paid plan with browser automation required"),
+    (status = 402, description = "The profile runs on Wayfern, which needs a plan with browser automation; Chromium does not"),
     (status = 404, description = "Profile not found"),
     (status = 409, description = "Profile is locked by another team member, or waiting for a finished remote session to be pulled back"),
     (status = 429, description = "Automation request rate limit exceeded"),
@@ -4852,19 +4855,23 @@ async fn open_url_in_profile(
   State(state): State<ApiServerState>,
   Json(request): Json<OpenUrlRequest>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-  if !crate::cloud_auth::CLOUD_AUTH
-    .can_use_browser_automation()
-    .await
-  {
-    return Err((StatusCode::PAYMENT_REQUIRED, String::new()));
-  }
-
   // Same allowlist the MCP surface enforces, from the same predicate.
   if !crate::mcp_server::is_navigable_url(&request.url) {
     return Err((
       StatusCode::BAD_REQUEST,
       crate::backend_error("URL_SCHEME_NOT_ALLOWED"),
     ));
+  }
+
+  let profiles = ProfileManager::instance()
+    .list_profiles()
+    .map_err(manager_error_response)?;
+  let profile = profiles
+    .iter()
+    .find(|p| p.id.to_string() == id)
+    .ok_or((StatusCode::NOT_FOUND, "profile not found".to_string()))?;
+  if !crate::deployment::automation_allowed(profile).await {
+    return Err((StatusCode::PAYMENT_REQUIRED, String::new()));
   }
 
   let browser_runner = crate::browser_runner::BrowserRunner::instance();
@@ -4898,7 +4905,7 @@ async fn open_url_in_profile(
   responses(
     (status = 204, description = "Browser stopped, locally or on the profile's remote session"),
     (status = 401, description = "Unauthorized"),
-    (status = 402, description = "Active paid plan required"),
+    (status = 402, description = "The profile runs on Wayfern, which needs a plan with browser automation; Chromium does not"),
     (status = 404, description = "Profile not found"),
     (status = 429, description = "Automation request rate limit exceeded"),
     (status = 503, description = "The fleet could not be reached; the remote browser is still running"),
@@ -4913,15 +4920,6 @@ async fn kill_profile(
   Path(id): Path<String>,
   State(state): State<ApiServerState>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-  // Programmatically launching and stopping profiles is a paid feature; the
-  // run/open-url handlers gate the same way.
-  if !crate::cloud_auth::CLOUD_AUTH
-    .can_use_browser_automation()
-    .await
-  {
-    return Err((StatusCode::PAYMENT_REQUIRED, String::new()));
-  }
-
   let profile_manager = ProfileManager::instance();
   let profiles = profile_manager
     .list_profiles()
@@ -4931,6 +4929,9 @@ async fn kill_profile(
     .iter()
     .find(|p| p.id.to_string() == id)
     .ok_or((StatusCode::NOT_FOUND, "profile not found".to_string()))?;
+  if !crate::deployment::automation_allowed(profile).await {
+    return Err((StatusCode::PAYMENT_REQUIRED, String::new()));
+  }
 
   let browser_runner = crate::browser_runner::BrowserRunner::instance();
   browser_runner
@@ -4953,7 +4954,26 @@ async fn kill_profile(
   Ok(StatusCode::NO_CONTENT)
 }
 
-// API Handler - Batch run profiles (paid: browser automation). Mirrors the
+const AUTOMATION_REFUSED: &str = "Wayfern automation requires a plan from its vendor";
+
+/// The requested profiles that may not be automated, each id as often as it
+/// was requested.
+async fn automation_refused(
+  profiles: &[crate::profile::BrowserProfile],
+  requested: &[String],
+) -> Vec<String> {
+  let mut refused = Vec::new();
+  for id in requested {
+    if let Some(profile) = profiles.iter().find(|p| p.id.to_string() == *id) {
+      if !crate::deployment::automation_allowed(profile).await {
+        refused.push(id.clone());
+      }
+    }
+  }
+  refused
+}
+
+// API Handler - Batch run profiles. Chromium needs no plan. Mirrors the
 // single `/run` gate; never breaks the batch on a single profile's failure —
 // each profile gets its own result entry, in request order. Launches start
 // `delay_ms` apart with at most `concurrency` starting at once, like a bulk
@@ -4966,7 +4986,7 @@ async fn kill_profile(
     (status = 200, description = "Batch launch completed; inspect per-profile results", body = BatchRunResponse),
     (status = 400, description = "The url is not an http, https or about:blank address"),
     (status = 401, description = "Unauthorized"),
-    (status = 402, description = "Active paid plan with browser automation required"),
+    (status = 402, description = "None of the profiles may be automated: Wayfern needs a plan with browser automation, Chromium does not"),
     (status = 429, description = "Automation request rate limit exceeded"),
     (status = 500, description = "Internal server error")
   ),
@@ -4979,13 +4999,6 @@ async fn batch_run_profiles(
   State(state): State<ApiServerState>,
   Json(request): Json<BatchRunRequest>,
 ) -> Result<Json<BatchRunResponse>, StatusCode> {
-  if !crate::cloud_auth::CLOUD_AUTH
-    .can_use_browser_automation()
-    .await
-  {
-    return Err(StatusCode::PAYMENT_REQUIRED);
-  }
-
   // Same allowlist the MCP surface enforces, from the same predicate. Checked
   // once up front rather than per profile: a bad scheme is a bad request, not
   // a per-profile failure.
@@ -5006,6 +5019,10 @@ async fn batch_run_profiles(
   let profiles = profile_manager
     .list_profiles()
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+  let refused = automation_refused(&profiles, &request.profile_ids).await;
+  if !refused.is_empty() && refused.len() == request.profile_ids.len() {
+    return Err(StatusCode::PAYMENT_REQUIRED);
+  }
 
   let fail = |profile_id: &str, error: &str| BatchRunResult {
     profile_id: profile_id.to_string(),
@@ -5025,6 +5042,10 @@ async fn batch_run_profiles(
       results[index] = Some(fail(profile_id, "profile not found"));
       continue;
     };
+    if refused.contains(profile_id) {
+      results[index] = Some(fail(profile_id, AUTOMATION_REFUSED));
+      continue;
+    }
     if profile.is_cross_os() {
       results[index] = Some(fail(profile_id, "cross-OS profiles cannot be launched"));
       continue;
@@ -5148,7 +5169,7 @@ async fn distribute_proxies(
   Ok(Json(DistributeProxiesResponse { results }))
 }
 
-// API Handler - Batch stop profiles (paid: browser automation).
+// API Handler - Batch stop profiles. Chromium needs no plan.
 #[utoipa::path(
   post,
   path = "/v1/profiles/batch/stop",
@@ -5156,7 +5177,7 @@ async fn distribute_proxies(
   responses(
     (status = 200, description = "Batch stop completed; inspect per-profile results", body = BatchStopResponse),
     (status = 401, description = "Unauthorized"),
-    (status = 402, description = "Active paid plan with browser automation required"),
+    (status = 402, description = "None of the profiles may be automated: Wayfern needs a plan with browser automation, Chromium does not"),
     (status = 429, description = "Automation request rate limit exceeded"),
     (status = 500, description = "Internal server error")
   ),
@@ -5169,17 +5190,14 @@ async fn batch_stop_profiles(
   State(state): State<ApiServerState>,
   Json(request): Json<BatchStopRequest>,
 ) -> Result<Json<BatchStopResponse>, StatusCode> {
-  if !crate::cloud_auth::CLOUD_AUTH
-    .can_use_browser_automation()
-    .await
-  {
-    return Err(StatusCode::PAYMENT_REQUIRED);
-  }
-
   let profile_manager = ProfileManager::instance();
   let profiles = profile_manager
     .list_profiles()
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+  let refused = automation_refused(&profiles, &request.profile_ids).await;
+  if !refused.is_empty() && refused.len() == request.profile_ids.len() {
+    return Err(StatusCode::PAYMENT_REQUIRED);
+  }
   let browser_runner = crate::browser_runner::BrowserRunner::instance();
 
   let mut results = Vec::new();
@@ -5192,6 +5210,15 @@ async fn batch_stop_profiles(
       });
       continue;
     };
+
+    if refused.contains(profile_id) {
+      results.push(BatchStopResult {
+        profile_id: profile_id.clone(),
+        ok: false,
+        error: Some(AUTOMATION_REFUSED.to_string()),
+      });
+      continue;
+    }
 
     match browser_runner
       .kill_browser_process(state.app_handle.clone(), profile)
@@ -6438,12 +6465,29 @@ mod tests {
 
   #[test]
   fn create_profile_browser_validation_matches_supported_engines() {
-    // The handler rejects anything that isn't a launchable engine; this is the
-    // same predicate it uses, kept in lockstep with MCP's create_profile.
-    let is_valid = |b: &str| b == "wayfern";
-    assert!(is_valid("wayfern"));
-    assert!(!is_valid("chromium"));
-    assert!(!is_valid(""));
+    assert!(is_creatable_browser("wayfern"));
+    assert!(is_creatable_browser("chromium"));
+    assert!(!is_creatable_browser("firefox"));
+    assert!(!is_creatable_browser(""));
+  }
+
+  #[tokio::test]
+  async fn chromium_is_automated_without_a_plan_and_wayfern_is_not() {
+    let profile = |browser: &str| crate::profile::BrowserProfile {
+      id: uuid::Uuid::new_v4(),
+      browser: browser.to_string(),
+      ..Default::default()
+    };
+    let profiles = [profile("chromium"), profile("wayfern")];
+    let ids: Vec<String> = profiles.iter().map(|p| p.id.to_string()).collect();
+    assert_eq!(
+      automation_refused(&profiles, &ids).await,
+      [ids[1].clone()],
+      "only the vendor's browser waits for the vendor's plan"
+    );
+    assert!(automation_refused(&profiles, &["missing".to_string()])
+      .await
+      .is_empty());
   }
 
   #[test]

@@ -276,6 +276,7 @@ mod cookie_paste;
 mod download_behavior;
 pub mod events;
 mod human_activity;
+mod local_proxies;
 mod local_storage;
 mod mcp_integrations;
 mod mcp_jobs;
@@ -3806,6 +3807,7 @@ pub fn run_with_builder(
       launch_gate::ack_launch_gate,
       window_decorations::get_window_decoration_layout,
       validate_vless_uri,
+      local_proxies::detect_local_proxies,
       get_sync_settings,
       save_sync_settings,
       check_sync_server_connection,
